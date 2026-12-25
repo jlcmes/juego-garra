@@ -1,0 +1,566 @@
+// La máquina en 3D, la partida, la colección y la tiendecita.
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { crearFisica, Jugada, DT, W, D, HUECO, RIEL, DEDO, ARRIBA, CENTRO } from './fisica.js';
+import { CATALOGO, GRUPOS, POR_ID, cargarModelos, disponible, crearBola, figuraQuieta, figuraViva, peluche, geometriaPiedra, COLORES_BOLA, COLORES_PIEDRA, capasDePelo } from './premios.js';
+import { crearMando } from './mando.js';
+import * as audio from './sonido.js';
+
+const $ = i => document.getElementById(i), azar = a => a[Math.floor(Math.random() * a.length)];
+const CLAVE = 'garra-de-los-regalos', calma = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const N_BOLAS = 23, N_PELUCHES = 12, N_PIEDRAS = 24;
+
+/* ---------- Lo que se guarda ---------- */
+let guardado = { piedras: 0, col: {}, tiene: ['m-rosa', 'g-plata', 'l-rojo'], puesto: { m: 'm-rosa', g: 'g-plata', l: 'l-rojo' }, sonido: true, conjuntos: [] };
+try { const g = JSON.parse(localStorage.getItem(CLAVE)); if (g) guardado = { ...guardado, ...g, puesto: { ...guardado.puesto, ...g.puesto } }; } catch {}
+const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(guardado)); } catch {} pintarContadores(); };
+function pintarContadores() {
+  $('piedras').textContent = $('saldo').textContent = guardado.piedras;
+  $('cuantos').textContent = `${CATALOGO.filter(p => guardado.col[p.id]).length}/${CATALOGO.length}`;
+}
+
+const TIENDA = [
+  { titulo: 'Color de la máquina', cosas: [
+    { id: 'm-rosa', n: 'Fresa', p: 0, c: '#f2426e', o: '#b81f49', d: '#12a5a5' }, { id: 'm-menta', n: 'Menta', p: 15, c: '#1fb98a', o: '#0d7d5b', d: '#ff8f5a' },
+    { id: 'm-cielo', n: 'Cielo', p: 15, c: '#2f8df0', o: '#1a5cad', d: '#ffb02e' }, { id: 'm-uva', n: 'Uva', p: 25, c: '#8b4fe0', o: '#5b2aa3', d: '#ff7fb0' }] },
+  { titulo: 'Garra', cosas: [{ id: 'g-plata', n: 'Plata', p: 0, c: '#dfe5ec' }, { id: 'g-oro', n: 'Oro', p: 20, c: '#ffbf2b' }, { id: 'g-rubi', n: 'Rubí', p: 20, c: '#ff4a6b' }] },
+  { titulo: 'Láser', cosas: [{ id: 'l-rojo', n: 'Rojo', p: 0, c: '#ff2030' }, { id: 'l-verde', n: 'Verde', p: 8, c: '#25ff5a' }, { id: 'l-azul', n: 'Azul', p: 8, c: '#2aa5ff' }] },
+];
+const COSA = Object.fromEntries(TIENDA.flatMap(t => t.cosas).map(c => [c.id, c]));
+const PRECIO_SORPRESA = 12, PREMIO_CONJUNTO = 15;
+const miembros = g => CATALOGO.filter(p => p.grupo === g), completo = g => miembros(g).every(p => guardado.col[p.id]);
+
+/* ---------- Escena ---------- */
+const lienzo = $('lienzo');
+const r = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true, powerPreference: 'high-performance' });
+let nitidez = Math.min(devicePixelRatio || 1, 2);
+r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1;
+r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.autoClear = false;
+const escena = new THREE.Scene(), camara = new THREE.PerspectiveCamera(30, 1, 2, 60);
+const entorno = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), .03).texture;
+escena.environment = entorno; escena.environmentIntensity = .5;
+escena.background = new THREE.Color('#ffbe1c');
+
+const foco = new THREE.DirectionalLight('#fff3dc', 2.1);
+foco.position.set(2.2, 13, 6.5); foco.target.position.set(0, 0, 0); foco.castShadow = true;
+Object.assign(foco.shadow.camera, { left: -4.6, right: 4.6, top: 5, bottom: -5, near: 3, far: 20 });
+foco.shadow.mapSize.set(1024, 1024); foco.shadow.bias = -.0006; foco.shadow.normalBias = .02; foco.shadow.radius = 4;
+escena.add(foco, foco.target, new THREE.HemisphereLight('#ffffff', '#ffb8a0', .35));
+
+const pintura = new THREE.MeshPhysicalMaterial({ roughness: .28, clearcoat: 1, clearcoatRoughness: .1 });
+const pinturaOscura = new THREE.MeshPhysicalMaterial({ roughness: .35, clearcoat: .8 });
+const crema = new THREE.MeshPhysicalMaterial({ color: '#fff3d6', roughness: .3, clearcoat: .7 });
+const interior = new THREE.MeshStandardMaterial({ roughness: .75 });
+const cromo = new THREE.MeshStandardMaterial({ color: '#e6ebf0', metalness: 1, roughness: .18 });
+const metalGarra = new THREE.MeshStandardMaterial({ metalness: 1, roughness: .2 });
+
+function caja(ancho, alto, fondo, x, y, z, mat, radio = .1, sombra = false) {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(ancho, alto, fondo, 4, Math.min(radio, ancho / 2.01, alto / 2.01, fondo / 2.01)), mat);
+  m.position.set(x, y, z); m.receiveShadow = true; m.castShadow = sombra; escena.add(m); return m;
+}
+function dibujo(an, al, f) { const c = document.createElement('canvas'); c.width = an; c.height = al; f(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+
+const bombillas = [];
+function maquina() {
+  const X = W + .16, Z = D + .16, ALTO = 5;
+  // suelo con el hueco de los premios
+  const suelo = new THREE.MeshStandardMaterial({ color: '#fff1cf', roughness: .7 });
+  caja(W - HUECO.x1, .3, D * 2, (W + HUECO.x1) / 2, -.15, 0, suelo, .02);
+  caja(HUECO.x1 + W, .3, D + HUECO.z0, (HUECO.x1 - W) / 2, -.15, (HUECO.z0 - D) / 2, suelo, .02);
+  const oscuro = new THREE.MeshStandardMaterial({ color: '#5a1636', roughness: .9, side: THREE.BackSide });
+  const pozo = new THREE.Mesh(new THREE.BoxGeometry(HUECO.x1 + W - .04, 1.9, D - HUECO.z0 - .04), oscuro); pozo.position.set((HUECO.x1 - W) / 2, -1.27, (HUECO.z0 + D) / 2); escena.add(pozo);
+  // fondo con estrellas
+  const estrellas = dibujo(512, 512, c => {
+    c.fillStyle = '#fff'; c.fillRect(0, 0, 512, 512); c.fillStyle = 'rgba(255,255,255,1)';
+    c.globalAlpha = 1; c.fillStyle = '#d9d9d9';
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      const x = i * 128 + (j % 2 ? 96 : 32), y = j * 128 + 64; c.beginPath();
+      for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5 - Math.PI / 2, q = k % 2 ? 11 : 25; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.fill();
+    }
+  });
+  estrellas.wrapS = estrellas.wrapT = THREE.RepeatWrapping; estrellas.repeat.set(1.5, 1.6);
+  interior.map = estrellas;
+  const fondo = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, ALTO + .3), interior); fondo.position.set(0, ALTO / 2, -D - .01); fondo.receiveShadow = true; escena.add(fondo);
+  // mueble
+  caja(X * 2 + .3, 2.3, .3, 0, -1.2, Z, pintura, .14);
+  caja(.3, 2.3, Z * 2, -X, -1.2, 0, pintura, .1); caja(.3, 2.3, Z * 2, X, -1.2, 0, pintura, .1);
+  caja(X * 2 + .5, .34, .42, 0, .02, Z, crema, .15);
+  caja(.36, .34, Z * 2, -X, .02, 0, crema, .15); caja(.36, .34, Z * 2, X, .02, 0, crema, .15);
+  caja(X * 2 + .6, .5, Z * 2 + .5, 0, -2.5, 0, pinturaOscura, .16);
+  for (const sx of [-1, 1]) { caja(.2, ALTO, .2, sx * X, ALTO / 2, Z, pintura, .08); caja(.3, ALTO, .3, sx * X, ALTO / 2, -Z, pintura, .1); }
+  // puertecita de los premios, ranura de la moneda
+  caja(2.05, 1.5, .16, -2.05, -1.2, Z + .13, crema, .2);
+  const trampilla = new THREE.Mesh(new RoundedBoxGeometry(1.7, 1.2, .1, 4, .05), new THREE.MeshPhysicalMaterial({ color: '#3b1029', roughness: .15, clearcoat: 1 }));
+  trampilla.position.set(-2.05, -1.2, Z + .2); escena.add(trampilla);
+  caja(.95, .12, .5, 2.4, .22, Z + .03, cromo, .05);
+  caja(.6, .03, .1, 2.4, .285, Z + .03, new THREE.MeshStandardMaterial({ color: '#180812', roughness: .6 }), .04);
+  // rótulo
+  caja(X * 2 + .34, .3, .3, 0, ALTO + .1, -Z, pintura, .12);
+  for (const sx of [-1, 1]) caja(.3, .3, Z * 2, sx * X, ALTO + .1, 0, pintura, .12);
+  const rotulo = new THREE.Mesh(new THREE.PlaneGeometry(4.6, .82), new THREE.MeshStandardMaterial({ map: dibujo(1140, 204, c => {
+    c.fillStyle = '#fff6df'; c.beginPath(); c.roundRect(0, 0, 1140, 204, 60); c.fill();
+    c.fillStyle = '#4a1230'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    let t = 150; do { c.font = `900 ${t}px Grandstander, "Comic Sans MS", sans-serif`; t -= 4; } while (c.measureText('La garra de los regalos').width > 1040);
+    c.fillText('La garra de los regalos', 570, 116);
+  }), transparent: true, emissive: '#ffffff', emissiveIntensity: .18, roughness: .4 }));
+  rotulo.position.set(0, 3.55, -D + .03); escena.add(rotulo);
+  const g = new THREE.SphereGeometry(.07, 12, 8);
+  for (let i = 0; i < 15; i++) for (const s of [-1, 1]) {
+    const b = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#fff4c0', emissive: '#ffd65a', emissiveIntensity: 1, roughness: .3 }));
+    b.position.set(-2.38 + i * .34, 3.55 + s * .54, -D + .06); escena.add(b); bombillas.push(b);
+  }
+  // cristales
+  const vidrio = new THREE.MeshPhysicalMaterial({ color: '#dff6ff', transparent: true, opacity: .07, roughness: .02, clearcoat: 1, envMapIntensity: 1.2, depthWrite: false });
+  const lado = new THREE.PlaneGeometry(Z * 2, ALTO);
+  for (const s of [-1, 1]) { const v = new THREE.Mesh(lado, vidrio); v.rotation.y = -s * Math.PI / 2; v.position.set(s * W, ALTO / 2, 0); v.renderOrder = 3; escena.add(v); }
+  const brillo = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, ALTO), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: .06, toneMapped: false, map: dibujo(256, 256, c => {
+    c.fillStyle = '#fff'; for (const [a, b] of [[20, 34], [66, 10]]) { c.beginPath(); c.moveTo(a + 90, 0); c.lineTo(a + b + 90, 0); c.lineTo(a + b - 40, 256); c.lineTo(a - 40, 256); c.fill(); }
+  }) }));
+  brillo.position.set(0, ALTO / 2, Z); brillo.renderOrder = 6; escena.add(brillo);
+  // metacrilato del hueco
+  const plas = new THREE.MeshPhysicalMaterial({ color: '#aef1ff', transparent: true, opacity: .26, roughness: .05, clearcoat: 1, depthWrite: false });
+  const p1 = new THREE.Mesh(new THREE.BoxGeometry(.06, HUECO.alto, D - HUECO.z0), plas); p1.position.set(HUECO.x1 + .04, HUECO.alto / 2, (HUECO.z0 + D) / 2);
+  const p2 = new THREE.Mesh(new THREE.BoxGeometry(HUECO.x1 + W + .06, HUECO.alto, .06), plas); p2.position.set((HUECO.x1 - W) / 2 + .03, HUECO.alto / 2, HUECO.z0 - .04);
+  p1.renderOrder = p2.renderOrder = 4; escena.add(p1, p2);
+  // suelo de la sala
+  const sala = new THREE.Mesh(new THREE.CircleGeometry(40, 48), new THREE.MeshStandardMaterial({ color: '#f29a00', roughness: .9 })); sala.rotation.x = -Math.PI / 2; sala.position.y = -2.75; escena.add(sala);
+}
+
+/* ---------- Garra ---------- */
+const puente = new THREE.Group(), carro = new THREE.Group(), cable = new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, 1, 10), cromo), cabeza = new THREE.Group(), dedos = [];
+function dibujarGarra() {
+  for (const x of [-W + .08, W - .08]) caja(.13, .13, D * 2, x, RIEL + .12, 0, cromo, .05);
+  const barra = new THREE.Mesh(new THREE.BoxGeometry(W * 2, .12, .16), cromo); puente.add(barra); puente.position.y = RIEL + .06; escena.add(puente);
+  const c = new THREE.Mesh(new RoundedBoxGeometry(.75, .3, .7, 4, .08), pintura); c.castShadow = true; carro.add(c); carro.position.y = RIEL - .1; escena.add(carro, cable);
+  const cilindro = (a, b, h, y, m) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(a, b, h, 28), m); o.position.y = y; o.castShadow = true; cabeza.add(o); };
+  cilindro(.1, .2, .2, .42, metalGarra); cilindro(.24, .3, .34, .16, pintura); cilindro(.31, .31, .09, -.02, metalGarra); cilindro(.26, .16, .14, -.13, metalGarra); cilindro(.05, .05, .06, -.22, cromo);
+  escena.add(cabeza);
+  // dedo: el mismo perfil que usa la física, suavizado
+  const curva = new THREE.CatmullRomCurve3(DEDO.map(([a, b]) => new THREE.Vector3(a, b, 0))), fuera = [], dentro = [];
+  for (let i = 0; i <= 24; i++) { const t = i / 24, p = curva.getPoint(t), d = curva.getTangent(t), g = .055 * (1 - .55 * t * t); fuera.push(new THREE.Vector2(p.x - d.y * g, p.y + d.x * g)); dentro.unshift(new THREE.Vector2(p.x + d.y * g, p.y - d.x * g)); }
+  const geo = new THREE.ExtrudeGeometry(new THREE.Shape([...fuera, ...dentro]), { depth: .15, bevelEnabled: true, bevelSize: .015, bevelThickness: .015, bevelSegments: 2 }).translate(0, 0, -.075);
+  for (const d of fisica.garra.dedos) {
+    const g = new THREE.Group(), m = new THREE.Mesh(geo, metalGarra), b = new THREE.Mesh(new THREE.SphereGeometry(.09, 16, 12), pintura);
+    m.rotation.y = -d.f; m.castShadow = true; g.add(m, b); escena.add(g); dedos.push([g, d.cuerpo]);
+  }
+}
+
+/* ---------- Láser ---------- */
+const matLaser = new THREE.MeshBasicMaterial({ transparent: true, opacity: .85, depthWrite: false, toneMapped: false });
+const matHalo = matLaser.clone(); matHalo.opacity = .2;
+const matAro = new THREE.MeshBasicMaterial({ transparent: true, opacity: .95, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+const laser = new THREE.Group(), rayo = new THREE.Mesh(new THREE.CylinderGeometry(.028, .028, 1, 8, 1, true), matLaser), halo = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, 1, 12, 1, true), matHalo);
+const diana = new THREE.Group(), aro = new THREE.Mesh(new THREE.RingGeometry(.23, .29, 40), matAro), punto = new THREE.Mesh(new THREE.CircleGeometry(.075, 24), matAro), luzLaser = new THREE.PointLight('#f00', 1.2, 1.6);
+diana.add(aro, punto); diana.rotation.x = -Math.PI / 2; luzLaser.position.y = .25; diana.renderOrder = aro.renderOrder = punto.renderOrder = 8;
+laser.add(rayo, halo, diana, luzLaser); escena.add(laser);
+
+function vestir(p = guardado.puesto) {
+  const m = COSA[p.m] || COSA['m-rosa'], s = document.documentElement.style;
+  pintura.color.set(m.c); pinturaOscura.color.set(m.o); interior.color.set(m.d); s.setProperty('--maquina', m.c); s.setProperty('--honda', m.o); 
+  metalGarra.color.set((COSA[p.g] || COSA['g-plata']).c);
+  const l = (COSA[p.l] || COSA['l-rojo']).c; for (const k of [matLaser, matHalo, matAro]) k.color.set(l); luzLaser.color.set(l);
+}
+
+/* ---------- Premios dentro de la máquina ---------- */
+let fisica, jugada, piedras;
+const m4 = new THREE.Matrix4(), v3 = new THREE.Vector3(), q4 = new THREE.Quaternion(), uno = new THREE.Vector3(1, 1, 1);
+function elegir(tipo) { // repartido, y con preferencia por los que faltan en la colección
+  const hay = {}; for (const p of fisica.premios) if (p.id) hay[p.id] = (hay[p.id] || 0) + 1;
+  return CATALOGO.filter(p => p.tipo === tipo && disponible(p)).map(p => ({ p, n: (hay[p.id] || 0) - (guardado.col[p.id] ? 0 : .6) + Math.random() * .9 })).sort((a, b) => a.n - b.n)[0]?.p;
+}
+function meter(tipo, y = 4.4 + Math.random()) {
+  let x, z; do { x = -2.4 + Math.random() * 4.8; z = -1.7 + Math.random() * 3.2; } while ((x < -.7 && z > -.2) || Math.hypot(x - fisica.garra.x, z - fisica.garra.z) < 1.3);
+  if (tipo === 'piedra') return fisica.anadir('piedra', x, y, z);
+  const e = elegir(tipo); if (!e) return;
+  const color = Math.floor(Math.random() * COLORES_BOLA.length), obj = tipo === 'bola' ? crearBola(e.id, color) : peluche(e.id);
+  escena.add(obj); fisica.anadir(tipo, x, y, z, { id: e.id, obj, color });
+}
+function colocar() {
+  let i = 0;
+  for (const p of fisica.premios) {
+    const t = p.cuerpo.translation(), q = p.cuerpo.rotation();
+    if (p.obj) { p.obj.position.copy(t); p.obj.quaternion.copy(q); }
+    else piedras.setMatrixAt(i++, m4.compose(v3.copy(t), q4.copy(q), uno));
+  }
+  piedras.count = i; piedras.instanceMatrix.needsUpdate = true;
+  const g = fisica.garra;
+  puente.position.z = g.z - .1; carro.position.x = g.x; carro.position.z = g.z;
+  const p = g.cuerpo.translation(); cabeza.position.copy(p); cabeza.quaternion.copy(g.cuerpo.rotation());
+  const a = v3.set(g.x, RIEL - .2, g.z), b = new THREE.Vector3(p.x, p.y + .5, p.z), d = b.clone().sub(a);
+  cable.position.copy(a).addScaledVector(d, .5); cable.scale.y = d.length(); cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), d.normalize());
+  for (const [o, c] of dedos) { o.position.copy(c.translation()); o.quaternion.copy(c.rotation()); }
+}
+
+/* ---------- Fotos de cada premio para la colección ---------- */
+const fotos = {};
+function hacerFotos() {
+  const e = new THREE.Scene(); e.environment = entorno; e.environmentIntensity = .9;
+  const l = new THREE.DirectionalLight('#fff', 2); l.position.set(1, 3, 3); e.add(l);
+  const c = new THREE.PerspectiveCamera(26, 1, .1, 20);
+  r.setPixelRatio(1); r.setSize(200, 200, false); r.setClearColor(0, 0);
+  for (const p of CATALOGO) if (disponible(p)) {
+    const f = figuraQuieta(p.id, 1.75), pel = p.tipo === 'peluche'; f.rotation.y = pel ? -.3 : .75; e.add(f);
+    c.position.set(0, pel ? .3 : .7, pel ? 3.3 : 3.5); c.lookAt(0, pel ? .06 : 0, 0);
+    r.clear(); r.render(e, c); fotos[p.id] = lienzo.toDataURL('image/png'); e.remove(f);
+  }
+}
+
+/* ---------- Presentación del premio: se abre la bola y sale en movimiento ---------- */
+const sala = new THREE.Scene(), camSala = new THREE.PerspectiveCamera(30, 1, .1, 60);
+sala.environment = entorno; sala.environmentIntensity = .55;
+const luzSala = new THREE.DirectionalLight('#fff6e0', 2); luzSala.position.set(2.5, 7, 4); luzSala.castShadow = true;
+Object.assign(luzSala.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 14 }); luzSala.shadow.mapSize.set(1024, 1024); luzSala.shadow.bias = -.0006; luzSala.shadow.normalBias = .02;
+const rayos = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ toneMapped: false, map: dibujo(1024, 1024, c => {
+  c.fillStyle = '#ffc62e'; c.fillRect(0, 0, 1024, 1024); c.fillStyle = '#ffd95e';
+  for (let i = 0; i < 16; i++) { c.beginPath(); c.moveTo(512, 512); c.arc(512, 512, 800, i * Math.PI / 8, i * Math.PI / 8 + Math.PI / 16); c.fill(); }
+}) }));
+rayos.position.set(0, 1, -12);
+const tarima = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 2.1, .34, 64), new THREE.MeshPhysicalMaterial({ color: '#7ed957', roughness: .8 })); tarima.position.y = -.17; tarima.receiveShadow = true;
+const borde = new THREE.Mesh(new THREE.CylinderGeometry(2.14, 2.14, .22, 64), crema); borde.position.y = -.3;
+sala.add(luzSala, new THREE.HemisphereLight('#fff', '#ffd080', .35), rayos, tarima, borde);
+const N_CONF = 90, confeti = new THREE.InstancedMesh(new THREE.PlaneGeometry(.12, .08), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: .6 }), N_CONF), papel = [];
+for (let i = 0; i < N_CONF; i++) { confeti.setColorAt(i, new THREE.Color(COLORES_BOLA[i % 7])); papel.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), g: Math.random() * 6 }); }
+confeti.frustumCulled = false; sala.add(confeti);
+
+const cola = []; let acto = null;
+const elastico = t => t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 3) * Math.cos(t * 7);
+// Cada figura sabe moverse sola: anda, rueda, nada, flota, vuela o da botes
+function sacar(id, ang, R, talla) {
+  const v = figuraViva(id), base = new THREE.Group(); base.add(v.obj); sala.add(base); base.visible = false;
+  v.obj.traverse(o => { if (o.isMesh && !o.isInstancedMesh) o.castShadow = true; });
+  return { ...v, base, ang, R, talla, rapidez: 0, plan: 0, planT: 0 };
+}
+const PLAN = [['saltar', 1.1, 0], ['andar', 5, .75], ['correr', 4, 1.9], ['saltar', 1.1, 0], ['saluda', 2, 0], ['quieto', 1.6, 0]];
+function cambiar(a, n) { const s = a.acc?.[n]; if (!s || a.ahora === s) return; s.reset().fadeIn(.25).play(); a.ahora?.fadeOut(.25); a.ahora = s; }
+function mover(a, u, dt, desfile) {
+  const modo = a.info.modo, o = a.obj; let vel = desfile ? .62 : 1, alto = 0;
+  if (modo === 'botar') {
+    const s = Math.abs(Math.sin(u * 3.1 + (desfile ? a.ang0 * 2 : 0))), ap = 1 - .12 * Math.pow(1 - s, 6);
+    alto = s * .38; o.scale.set(2 - ap, ap, 2 - ap);
+    if (!desfile) { o.rotation.y = Math.sin(u * .9) * .7 + (u % 7 > 6 ? (u % 7 - 6) * Math.PI * 2 : 0); vel = 0; }
+  } else if (modo === 'andar') {
+    if (desfile) cambiar(a, 'andar');
+    else {
+      while (!a.acc[PLAN[a.plan][0]]) a.plan = (a.plan + 1) % PLAN.length;
+      const [n, dur, v] = PLAN[a.plan]; cambiar(a, n); vel = v; if ((a.planT += dt) > dur) { a.plan = (a.plan + 1) % PLAN.length; a.planT = 0; }
+    }
+  } else if (modo === 'rodar') { vel = desfile ? .62 : 2.2; }
+  else if (modo === 'nadar') { cambiar(a, 'andar'); vel = desfile ? .62 : 1.3; alto = .42 + Math.sin(u * 1.7 + a.ang0) * .2; o.rotation.x = -Math.cos(u * 1.7 + a.ang0) * .22; }
+  else if (modo === 'flotar') { vel = desfile ? .5 : .7; alto = -.1 + Math.sin(u * 1.9 + a.ang0) * .06; o.rotation.set(Math.sin(u * 1.6 + a.ang0) * .09, 0, Math.cos(u * 1.2) * .08); }
+  else if (modo === 'volar') { vel = desfile ? .62 : 1.7; alto = .75 + Math.sin(u * 2 + a.ang0) * .25; o.rotation.z = -.3; }
+  a.mezcla?.update(dt * (modo === 'nadar' ? 1.3 : 1));
+  a.rapidez += (vel - a.rapidez) * Math.min(1, dt * 5);
+  if (a.ruedas) for (const w of a.ruedas) w.rotation.x += a.rapidez * dt * 5;
+  o.position.y = alto;
+  if (modo !== 'botar' || desfile) {
+    const R = desfile ? a.R : Math.min(1, u / 2) * a.R; a.ang += a.rapidez * dt / a.R;
+    a.base.position.set(Math.sin(a.ang) * R, a.base.position.y, Math.cos(a.ang) * R); a.base.rotation.y = a.ang + Math.PI / 2;
+  }
+}
+function presentar(p) { // { id, bola, nuevo, gana } o { conjunto }
+  const ids = p.conjunto ? miembros(p.conjunto).filter(x => disponible(x)).map(x => x.id) : [p.id], n = ids.length, grupo = p.conjunto ?? POR_ID[p.id].grupo;
+  const figuras = p.conjunto ? ids.map((id, i) => sacar(id, i / n * Math.PI * 2, 1.36, Math.min(.62, 3.5 / n))) : [sacar(p.id, -.6, .92, POR_ID[p.id].modo === 'botar' && innerWidth > innerHeight && innerHeight < 520 ? .74 : 1)];
+  for (const f of figuras) f.ang0 = f.ang;
+  acto = { ...p, grupo, figuras, t: 0, abierto: false, brinco: -1, bolaObj: null };
+  tarima.material.color.set(GRUPOS[grupo].suelo); tarima.material.roughness = ['nadar', 'flotar'].includes(GRUPOS[grupo].modo) ? .12 : .8;
+  if (p.bola != null) { acto.bolaObj = crearBola(p.id, p.bola); acto.bolaObj.scale.setScalar(.01); sala.add(acto.bolaObj); audio.suena.tembleque(); }
+  document.body.classList.add('enseña'); encuadrar();
+}
+function destapar(a) {
+  a.abierto = true; a.t0 = a.t; for (const f of a.figuras) f.base.visible = true;
+  if (a.conjunto) {
+    audio.suena.campanas(); audio.decir(a.repaso ? a.conjunto : `¡Bravo! ¡Has completado la colección ${a.conjunto}!`);
+    $('premioNombre').textContent = a.repaso ? a.conjunto : '¡Colección completa!'; $('premioDetalle').textContent = a.repaso ? '¡Completa!' : a.conjunto; $('premioGana').textContent = a.repaso ? '' : `+${PREMIO_CONJUNTO} piedrecitas`;
+  } else {
+    const f = POR_ID[a.id]; audio.suena.premio(); audio.decir(`¡${f.un} ${f.nombre}!`);
+    $('premioNombre').textContent = `¡${f.un[0].toUpperCase() + f.un.slice(1)} ${f.nombre.toLowerCase()}!`;
+    $('premioDetalle').textContent = a.repaso ? f.grupo : a.nuevo ? '¡Nuevo en tu colección!' : 'Ya tienes ' + guardado.col[a.id];
+    $('premioGana').textContent = a.repaso ? '' : `+${a.gana} piedrecitas`;
+  }
+  $('sigue').textContent = a.repaso ? 'Volver' : cola.length ? 'Seguir' : '¡Otra vez!';
+  $('premio').hidden = false; lanzarConfeti(a);
+}
+function lanzarConfeti(a) { a.conf = 0; if (!calma) for (const c of papel) { c.p.set(0, 1, 0); const u = Math.random() * 6.28, s = 1 + Math.random() * 3.2; c.v.set(Math.cos(u) * s, 4 + Math.random() * 5, Math.sin(u) * s); } }
+function actuar(dt) {
+  const a = acto; a.t += dt; rayos.rotation.z += dt * .06;
+  const b = a.bolaObj;
+  if (b && !a.abierto) {
+    b.scale.setScalar(Math.max(.01, elastico(a.t / .7) * 2.4)); b.position.y = 1.15;
+    const k = a.t > .7 ? Math.min(1, (a.t - .7) * 2) : 0; b.rotation.set(Math.sin(a.t * 31) * .1 * k, a.t * .8, Math.sin(a.t * 38) * .16 * k);
+  }
+  if (!a.abierto && a.t > (b ? 1.5 : .1)) destapar(a);
+  if (a.abierto) {
+    const u = a.t - a.t0;
+    if (b) { // las dos mitades salen volando
+      const { arriba, abajo, figura } = b.userData; figura.visible = false; b.rotation.set(0, 0, 0);
+      arriba.position.set(-.5 * u, 1.9 * u - 1.1 * u * u, -.5 * u); arriba.rotation.z = u * 3;
+      abajo.position.set(.9 * u, -.1 + 1.2 * u - 1.6 * u * u, -.9 * u); abajo.rotation.z = -u * 3;
+      b.scale.setScalar(2.4 * Math.max(.001, 1 - u * .75)); if (u > 1.3) { sala.remove(b); a.bolaObj = null; }
+    }
+    if (a.brinco >= 0 && (a.brinco += dt * 2) >= 1) a.brinco = -1;
+    const salto = a.brinco >= 0 ? Math.sin(a.brinco * Math.PI) * .7 : 0;
+    a.figuras.forEach((f, i) => { // en el desfile van apareciendo de una en una, con las campanitas
+      f.base.scale.setScalar(Math.max(.001, elastico((u - (a.conjunto ? i * .22 : 0)) / .8) * f.talla)); f.base.position.y = salto; mover(f, u, dt, !!a.conjunto);
+    });
+    if (a.conjunto && a.conf > 3.6 && u < 9) lanzarConfeti(a);
+    a.conf += dt;
+    papel.forEach((c, i) => { c.v.y -= 7 * dt; c.v.multiplyScalar(1 - dt * .9); c.p.addScaledVector(c.v, dt); m4.compose(c.p, q4.setFromEuler(new THREE.Euler(c.g + u * 5, c.g * 2 + u * 3, 0)), a.conf < 3.5 && !calma ? uno : v3.set(0, 0, 0)); confeti.setMatrixAt(i, m4); });
+    confeti.instanceMatrix.needsUpdate = true;
+  }
+  confeti.visible = a.abierto;
+}
+function terminar() {
+  if (!acto?.abierto) return;
+  const repaso = acto.repaso; for (const f of acto.figuras) { f.mezcla?.stopAllAction(); f.obj.rotation.set(0, 0, 0); sala.remove(f.base); } if (acto.bolaObj) sala.remove(acto.bolaObj);
+  acto = null; $('premio').hidden = true; document.body.classList.remove('enseña');
+  if (cola.length) presentar(cola.shift()); else if (repaso) abrirColeccion();
+}
+$('sigue').onclick = terminar;
+
+/* ---------- Partida ---------- */
+let pagada = false, hayLaser = null, ganadas = 0, monedaT = -1;
+const moneda = new THREE.Mesh(new THREE.CylinderGeometry(.26, .26, .05, 40).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffc02a', metalness: 1, roughness: .22 })); moneda.visible = false; escena.add(moneda);
+const apretadas = new Map(), FLECHAS = { ArrowUp: 'n', ArrowDown: 's', ArrowLeft: 'o', ArrowRight: 'e', w: 'n', s: 's', a: 'o', d: 'e' };
+const hay = d => [...apretadas.values()].includes(d);
+function pintarBoton() { $('gordo').setAttribute('aria-label', pagada ? 'Bajar la garra' : 'Echar moneda'); }
+function pulsar() {
+  audio.despertar(); if (acto) return terminar();
+  if (jugada.fase !== 'mover' || monedaT >= 0) return;
+  if (!pagada) { monedaT = 0; moneda.visible = true; audio.suena.moneda(); return; }
+  audio.suena.boton(); jugada.bajar(); pintarBoton();
+}
+function recoger(p) {
+  fisica.quitar(p);
+  if (p.tipo === 'piedra') { guardado.piedras++; audio.suena.piedra(); guardar(); meterLuego.push('piedra'); return; }
+  escena.remove(p.obj); meterLuego.push(p.tipo); ganadas++;
+  dar(p.id, p.tipo === 'bola' ? p.color : null);
+}
+function dar(id, bola) {
+  const nuevo = !guardado.col[id], gana = nuevo ? 5 : 3;
+  guardado.col[id] = (guardado.col[id] || 0) + 1; guardado.piedras += gana; guardar();
+  cola.push({ id, bola, nuevo, gana });
+  for (const g in GRUPOS) if (!guardado.conjuntos.includes(g) && completo(g)) { guardado.conjuntos.push(g); guardado.piedras += PREMIO_CONJUNTO; guardar(); cola.push({ conjunto: g }); }
+}
+const meterLuego = [];
+function alCambiar(f) {
+  if (f === 'cerrar') audio.suena.cierra();
+  if (f === 'bajar') ganadas = 0;
+  if (f === 'volver') { if (!ganadas) { audio.suena.casi(); audio.decir('¡Casi! Prueba otra vez'); } }
+  if (f === 'mover') { pagada = false; while (meterLuego.length) meter(meterLuego.pop()); }
+  pintarBoton();
+}
+
+const SEGUNDOS = 15; // al acabar la cuenta, la garra baja sola
+let quedan = 0, resto = 0;
+function avanzar(dt) {
+  resto = Math.min(resto + dt, DT * 12);
+  while (resto >= DT) {
+    resto -= DT; const puede = pagada && jugada.fase === 'mover';
+    const d = rumbo(); jugada.paso(puede ? d.x : 0, puede ? d.y : 0);
+    while (jugada.avisos.length) alCambiar(jugada.avisos.shift());
+  }
+  for (const p of [...fisica.premios]) {
+    const { x, y, z } = p.cuerpo.translation();
+    if (Math.abs(x) > W + .02 || Math.abs(z) > D + .02 || y > 8) { p.cuerpo.setTranslation({ x: .8, y: 3, z: 0 }, true); p.cuerpo.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+    if (y < -1.1) { recoger(p); continue; }
+    const v = p.cuerpo.linvel(), s = Math.hypot(v.x, v.y, v.z); if (p.vAntes > 3 && s < p.vAntes * .55 && p.tipo !== 'peluche') audio.suena.toque(p.vAntes * .015); p.vAntes = s;
+  }
+  if (cola.length && !acto && ['volver', 'mover'].includes(jugada.fase)) presentar(cola.shift());
+  if (monedaT >= 0) {
+    monedaT += dt / .75; const t = Math.min(1, monedaT), e = t * t * (3 - 2 * t);
+    moneda.position.set(2.4, 1.7 - 1.75 * e, D + .19); moneda.rotation.y = Math.PI * 4 * (1 - e);
+    if (t >= 1) { monedaT = -1; moneda.visible = false; pagada = true; quedan = SEGUNDOS; pintarBoton(); }
+  }
+  const cuenta = pagada && jugada.fase === 'mover', antesS = Math.ceil(quedan);
+  if (cuenta) {
+    quedan -= dt; const s = Math.max(0, Math.ceil(quedan));
+    if (s !== antesS && s <= 5 && s > 0) audio.suena.boton();
+    if (quedan <= 0) { jugada.bajar(); pintarBoton(); }
+    $('tiempo').textContent = s; $('tiempo').classList.toggle('poco', s <= 5);
+  }
+  $('tiempo').classList.toggle('no', !cuenta);
+  const quieto = jugada.fase === 'mover' || jugada.fase === 'bajar', g = fisica.garra;
+  audio.motor(pagada && jugada.fase !== 'esperar' && jugada.fase !== 'soltar' ? Math.min(1, Math.hypot(g.vx, g.vz) / 2 + (['bajar', 'subir'].includes(jugada.fase) ? .7 : 0)) : 0);
+  laser.visible = pagada && quieto;
+  let mirado = null;
+  if (laser.visible) {
+    const l = fisica.laser(), y0 = g.y - .24, h = Math.max(.01, y0 - l.y);
+    laser.position.set(l.x, 0, l.z); for (const m of [rayo, halo]) { m.position.y = l.y + h / 2; m.scale.y = h; }
+    diana.position.y = luzLaser.position.y = l.y + .03; luzLaser.position.y += .25; aro.scale.setScalar(1 + Math.sin(performance.now() / 160) * .1);
+    mirado = l.premio?.id ?? null;
+  }
+  if (mirado !== hayLaser) { hayLaser = mirado; $('mira').classList.toggle('no', !mirado); if (mirado) $('miraFoto').src = fotos[mirado]; }
+}
+
+/* ---------- Mandos ---------- */
+let palanca = { x: 0, y: 0 }, dedo = null;
+const zona = $('palanca');
+function moverPalanca(e) {
+  const c = zona.getBoundingClientRect(), R = c.width * .34; let x = (e.clientX - c.left - c.width / 2) / R, y = (e.clientY - c.top - c.height / 2) / R;
+  const n = Math.hypot(x, y); if (n > 1) { x /= n; y /= n; } palanca = n < .16 ? { x: 0, y: 0 } : { x, y };
+}
+zona.addEventListener('pointerdown', e => { e.preventDefault(); audio.despertar(); if (dedo !== null) return; dedo = e.pointerId; zona.setPointerCapture(dedo); moverPalanca(e); if (!pagada && jugada?.fase === 'mover') avisarMoneda(); });
+zona.addEventListener('pointermove', e => { if (e.pointerId === dedo) moverPalanca(e); });
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) zona.addEventListener(n, e => { if (e.pointerId === dedo) { dedo = null; palanca = { x: 0, y: 0 }; } });
+for (const z of [zona, $('gordo')]) z.addEventListener('contextmenu', e => e.preventDefault());
+let hundido = false;
+$('gordo').addEventListener('pointerdown', () => hundido = true); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) $('gordo').addEventListener(n, () => hundido = false);
+const rumbo = () => { const x = hay('e') - hay('o'), y = hay('s') - hay('n'); return x || y ? { x, y } : palanca; };
+function avisarMoneda() { audio.decir('Echa la moneda'); }
+$('gordo').addEventListener('click', pulsar);
+addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]')) return;
+  const d = FLECHAS[e.key]; if (d) { e.preventDefault(); apretadas.set(e.key, d); }
+  if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && (document.activeElement === document.body || document.activeElement === $('gordo') || acto)) { e.preventDefault(); jugada && pulsar(); }
+});
+addEventListener('keyup', e => apretadas.delete(e.key)); addEventListener('blur', () => apretadas.clear());
+lienzo.addEventListener('pointerdown', () => { audio.despertar(); if (acto?.abierto && acto.brinco < 0) { acto.brinco = 0; audio.suena.boton(); } });
+
+/* ---------- Colección y tiendecita ---------- */
+const PIEDRA = '<svg viewBox="0 0 32 32"><path fill="#1f9fe8" d="M6 12c3-7 12-9 18-5s7 13 1 18-16 4-20-1-2-7 1-12z"/><path fill="#bfe6ff" d="M10 13c2-4 6-5 9-4-3 1-6 3-7 6z"/></svg>';
+document.querySelector('.saldo').insertAdjacentHTML('beforeend', PIEDRA);
+function abrirColeccion() {
+  $('listaCol').innerHTML = Object.keys(GRUPOS).map(g => { const l = miembros(g), n = l.filter(p => guardado.col[p.id]).length, ok = n === l.length;
+    return `<section class="${ok ? 'ok' : ''}"><h3>${g}<span class="avance"><i style="width:${n / l.length * 100}%"></i></span><span>${n}/${l.length}</span>${ok ? `<button class="desfile" data-g="${g}" aria-label="Ver el desfile de ${g}"><svg viewBox="0 0 24 24"><path d="M6 3.500v17l14-8.500z" fill="#fff" stroke="#fff" stroke-width="2.500" stroke-linejoin="round"/></svg></button>` : ''}</h3>
+    <div class="rejilla">${l.map((p, i) => { const c = guardado.col[p.id]; return `<button data-id="${p.id}" class="${c ? '' : 'falta'}" aria-label="${c ? p.nombre : 'Aún no lo tienes'}"><img alt="" style="animation-delay:${-i * .17}s" src="${fotos[p.id] || ''}">${c ? p.nombre : '?'}${c > 1 ? `<b>x${+c}</b>` : ''}</button>`; }).join('')}</div></section>`; }).join('');
+  if (!$('coleccion').open) $('coleccion').showModal();
+}
+$('listaCol').onclick = e => {
+  const b = e.target.closest('button'); if (!b || acto) return;
+  if (b.dataset.g) { $('coleccion').close(); return presentar({ conjunto: b.dataset.g, repaso: true }); }
+  const id = b.dataset.id; if (!guardado.col[id]) return audio.suena.casi(); $('coleccion').close(); presentar({ id, bola: null, repaso: true });
+};
+
+/* La tiendecita enseña una foto real de cada cosa y la dice en voz alta */
+const fotosTienda = {};
+const VOZ = { m: n => `Máquina color ${n.toLowerCase()}`, g: n => `Garra de ${n.toLowerCase()}`, l: n => `Láser ${n.toLowerCase()}` };
+function hacerFotosTienda() {
+  const foto = (e, c) => { r.clear(); r.render(e, c); return lienzo.toDataURL('image/png'); };
+  r.setPixelRatio(1); r.setSize(300, 300, false); colocar(); laser.visible = false;
+  const fondo = escena.background; escena.background = null;
+  const c = new THREE.PerspectiveCamera(30, 1, 2, 60); c.position.set(5.5, 11, 17.5); c.lookAt(0, 1.45, 0);
+  const oculto = escena.children.filter(o => o.geometry?.type === 'CircleGeometry'); for (const o of oculto) o.visible = false;
+  for (const x of TIENDA[0].cosas) { vestir({ ...guardado.puesto, m: x.id }); fotosTienda[x.id] = foto(escena, c); }
+  escena.background = fondo; for (const o of oculto) o.visible = true;
+  const e = new THREE.Scene(); e.environment = entorno; const l = new THREE.DirectionalLight('#fff', 2.4); l.position.set(2, 4, 5); e.add(l);
+  const g = new THREE.Group(); g.add(cabeza.clone(), ...dedos.map(d => d[0].clone())); e.add(g); const p = cabeza.position;
+  c.fov = 24; c.updateProjectionMatrix(); c.position.set(p.x + .8, p.y + 1.1, p.z + 6); c.lookAt(p.x, p.y - .28, p.z);
+  for (const x of TIENDA[1].cosas) { vestir({ ...guardado.puesto, g: x.id }); fotosTienda[x.id] = foto(e, c); }
+  // el láser: la garra apuntando a un peluche
+  const o = peluche('oso'); o.position.set(p.x, p.y - 2.75, p.z); e.add(o);
+  const rayoF = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, 1.75, 12), matLaser), haloF = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, 1.75, 16), matHalo); for (const m of [rayoF, haloF]) { m.position.set(p.x, p.y - 1.1, p.z); e.add(m); }
+  const d = new THREE.Mesh(new THREE.TorusGeometry(.42, .07, 12, 40).rotateX(Math.PI / 2), matAro); d.position.set(p.x, p.y - 1.98, p.z); e.add(d);
+  c.fov = 34; c.updateProjectionMatrix(); c.position.set(p.x + .8, p.y + .9, p.z + 7.2); c.lookAt(p.x, p.y - 1.45, p.z);
+  for (const x of TIENDA[2].cosas) { vestir({ ...guardado.puesto, l: x.id }); fotosTienda[x.id] = foto(e, c); }
+  vestir();
+}
+const precio = p => `<span class="precio">${PIEDRA}${p}</span><span class="hucha"><i style="width:${Math.min(100, guardado.piedras / p * 100)}%"></i></span>`;
+const REGALO = document.querySelector('#sorpresa .caja').outerHTML;
+function abrirTienda() {
+  const faltan = CATALOGO.filter(p => disponible(p) && !guardado.col[p.id]);
+  $('oferta').hidden = true;
+  $('listaTienda').innerHTML = TIENDA.map(t => `<h3>${t.titulo}</h3><div class="rejilla">${t.cosas.map(c => { const mio = guardado.tiene.includes(c.id), puesto = guardado.puesto[c.id[0]] === c.id;
+    return `<button data-c="${c.id}" class="${puesto ? 'puesto' : ''}" aria-pressed="${puesto}"><img alt="" src="${fotosTienda[c.id]}">${c.n}${puesto ? '<b class="visto" aria-label="Puesto">' + VISTO + '</b>' : mio ? '' : precio(c.p)}</button>`; }).join('')}</div>`).join('');
+  $('sorpresa').hidden = !faltan.length; $('sorpresaPrecio').innerHTML = precio(PRECIO_SORPRESA);
+  if (!$('tienda').open) $('tienda').showModal();
+}
+const VISTO = '<svg viewBox="0 0 24 24"><path d="m4 13 5.500 5.500L20 6" fill="none" stroke="#fff" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+let alComprar = null;
+function ofrecer({ foto, nombre, voz, cuesta, comprar }) { // foto grande, precio y dos botones: sí o no
+  const falta = cuesta - guardado.piedras; alComprar = falta > 0 ? null : comprar;
+  $('ofertaFoto').innerHTML = foto; $('ofertaNombre').textContent = nombre; $('ofertaPrecio').innerHTML = precio(cuesta); $('ofertaFalta').textContent = falta > 0 ? `Te faltan ${falta} piedrecitas` : '';
+  $('ofertaSi').hidden = falta > 0; $('oferta').hidden = false; audio.suena.boton(); audio.decir(falta > 0 ? `${voz}. Te faltan ${falta} piedrecitas` : `${voz}. ¿Lo quieres?`);
+}
+function estrenar(voz) { $('tienda').close(); audio.suena.premio(); audio.decir(voz); }
+$('listaTienda').onclick = e => {
+  const id = e.target.closest('button')?.dataset.c; if (!id) return; const c = COSA[id], voz = VOZ[id[0]](c.n);
+  const poner = () => { guardado.puesto[id[0]] = id; guardar(); vestir(); estrenar(voz); };
+  if (guardado.tiene.includes(id)) return poner();
+  ofrecer({ foto: `<img alt="" src="${fotosTienda[id]}">`, nombre: voz, voz, cuesta: c.p, comprar() { guardado.piedras -= c.p; guardado.tiene.push(id); poner(); } });
+};
+$('sorpresa').onclick = () => { if (!acto) ofrecer({ foto: REGALO, nombre: 'Un regalo nuevo', voz: 'Un regalo sorpresa', cuesta: PRECIO_SORPRESA, comprar() {
+  const e = azar(CATALOGO.filter(p => disponible(p) && !guardado.col[p.id])); if (!e) return;
+  guardado.piedras -= PRECIO_SORPRESA; dar(e.id, e.tipo === 'bola' ? 0 : null); $('tienda').close(); presentar(cola.shift());
+} }); };
+$('ofertaSi').onclick = () => alComprar?.(); $('ofertaNo').onclick = () => { $('oferta').hidden = true; audio.suena.boton(); };
+$('abreColeccion').onclick = () => { audio.despertar(); abrirColeccion(); };
+$('abreTienda').onclick = () => { audio.despertar(); abrirTienda(); };
+for (const b of document.querySelectorAll('.cierra')) b.onclick = () => b.closest('dialog').close();
+function pintarSonido() { const s = guardado.sonido; $('ondas').toggleAttribute('hidden', !s); $('equis').toggleAttribute('hidden', s); $('sonido').setAttribute('aria-pressed', s); audio.activar(s); }
+$('sonido').onclick = () => { guardado.sonido = !guardado.sonido; audio.despertar(); pintarSonido(); guardar(); };
+
+/* ---------- Encuadre: que quepa toda la máquina en cualquier pantalla ---------- */
+let anchoAnt = 0, altoAnt = 0;
+function encuadrar() {
+  const a = $('escena').clientWidth, h = $('escena').clientHeight; if (!a || !h) return;
+  if (a !== anchoAnt || h !== altoAnt) { r.setPixelRatio(nitidez); r.setSize(a, h, false); anchoAnt = a; altoAnt = h; }
+  // Vista inclinada y pegada a los premios: entran el suelo de la urna y la garra, nada más
+  const dir = new THREE.Vector3(0, 1.12, 1).normalize(), der = new THREE.Vector3(1, 0, 0), alto = new THREE.Vector3().crossVectors(dir, der);
+  const puntos = [[-3.3, .1, 2.5], [3.3, .1, 2.5], [-3.1, 0, -2.3], [3.1, 0, -2.3], [0, 4.1, -1.5]].map(p => new THREE.Vector3(...p));
+  const margen = Math.min(.24, 66 / h * 2); // hueco para los botones de arriba
+  camara.aspect = a / h; const mira = new THREE.Vector3(0, 1, 0);
+  for (let vuelta = 0; vuelta < 3; vuelta++) {
+    let lo = 6, hi = 50;
+    const medir = d => { camara.position.copy(mira).addScaledVector(dir, d); camara.lookAt(mira); camara.updateProjectionMatrix(); camara.updateMatrixWorld();
+      let x = 0, y0 = 9, y1 = -9; for (const p of puntos) { v3.copy(p).project(camara); x = Math.max(x, Math.abs(v3.x)); y0 = Math.min(y0, v3.y); y1 = Math.max(y1, v3.y); } return { x, y0, y1 }; };
+    for (let i = 0; i < 22; i++) { const d = (lo + hi) / 2, m = medir(d); m.x <= 1 && m.y1 - m.y0 <= 2 - margen ? hi = d : lo = d; }
+    const m = medir(hi); mira.addScaledVector(alto, ((m.y1 + m.y0) / 2 + margen / 2) * hi * Math.tan(camara.fov * Math.PI / 360));
+    medir(hi);
+  }
+camSala.aspect = a / h; const tumbado = a > h && h < 520, ds = tumbado ? 6.7 : Math.max(9, 7.4 / Math.min(1, a / h * 1.05)); camSala.position.set(0, (tumbado ? .9 : .8) + ds * .24, ds); camSala.lookAt(0, tumbado ? .84 : .85, 0); camSala.updateProjectionMatrix();
+}
+new ResizeObserver(encuadrar).observe($('escena'));
+let mando;
+
+/* ---------- Bucle ---------- */
+let antes = 0, lentos = 0, cuadros = 0, vivo = true;
+function pintar(dt) {
+  if (acto) { actuar(dt); r.clear(); r.render(sala, camSala); return; }
+  avanzar(dt); colocar();
+  const libre = jugada.fase === 'mover' && monedaT < 0;
+  mando.pintar(dt, { palanca: rumbo(), hundido, moneda: !pagada, luzBoton: libre, luzPalanca: libre && pagada && !rumbo().x && !rumbo().y, prisa: pagada && quedan <= 5 });
+  const t = performance.now() / 1000; bombillas.forEach((b, i) => b.material.emissiveIntensity = calma ? 1 : (Math.floor(t * 2) + (i >> 1)) % 2 ? 1.5 : .25);
+  r.clear(); r.render(escena, camara);
+}
+function bucle(ahora) {
+  if (!vivo) return; requestAnimationFrame(bucle);
+  const ms = ahora - antes; antes = ahora; if (document.querySelector('dialog[open]')) return;
+  pintar(Math.min(.1, ms / 1000));
+  // Si el móvil va justo, baja un poco la calidad
+  if (ms < 200 && ++cuadros) { if (ms > 27) lentos++; if (cuadros >= 90) { if (lentos > 50) bajarCalidad(); cuadros = lentos = 0; } }
+}
+function bajarCalidad() {
+  if (nitidez > 1.3) nitidez = 1.25; else if (capasDePelo.n > 3) { capasDePelo.n = 3; escena.traverse(o => { if (o.userData.pelo) o.count = 3; }); } else if (nitidez > 1) nitidez = 1; else return;
+  anchoAnt = 0; encuadrar();
+}
+
+async function empezar() {
+  const barra = $('barra').firstElementChild;
+  const [f] = await Promise.all([crearFisica(), cargarModelos(k => barra.style.width = 5 + k * 75 + '%'), document.fonts?.load('900 100px Grandstander', 'La garra').catch(() => {})]);
+  fisica = f; jugada = new Jugada(f);
+  mando = crearMando($('lienzoMando'), $('palanca'), $('gordo')); maquina(); dibujarGarra(); vestir();
+  piedras = new THREE.InstancedMesh(geometriaPiedra(), new THREE.MeshPhysicalMaterial({ roughness: .12, clearcoat: 1, clearcoatRoughness: .05 }), N_PIEDRAS + 8);
+  for (let i = 0; i < N_PIEDRAS + 8; i++) piedras.setColorAt(i, new THREE.Color(COLORES_PIEDRA[i % 6])); piedras.castShadow = piedras.receiveShadow = true; piedras.frustumCulled = false; escena.add(piedras);
+  const g = fisica.garra; g.y = 9; g.x = -8; // la garra se aparta mientras se llena la máquina
+  const lista = [...Array(N_BOLAS).fill('bola'), ...Array(N_PELUCHES).fill('peluche'), ...Array(N_PIEDRAS).fill('piedra')].sort(() => Math.random() - .5);
+  for (let i = 0; i < lista.length; i++) { meter(lista[i], 2.2 + Math.random() * 2); for (let k = 0; k < 14; k++) jugada.paso(); if (i % 8 === 0) { barra.style.width = 80 + i / lista.length * 18 + '%'; await new Promise(s => setTimeout(s)); } }
+  for (let k = 0; k < 200; k++) jugada.paso();
+  g.x = CENTRO.x; g.z = CENTRO.z; for (let k = 0; k < 60; k++) jugada.paso();
+  while (g.y > ARRIBA) fisica.paso(0, 0, -5);
+  g.y = ARRIBA; for (let k = 0; k < 120; k++) jugada.paso();
+  for (const p of [...fisica.premios]) if (p.cuerpo.translation().y < -.3) { p.cuerpo.setTranslation({ x: 1, y: 3, z: 0 }, true); p.cuerpo.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+  hacerFotos(); hacerFotosTienda(); anchoAnt = 0; encuadrar(); pintarContadores(); pintarSonido(); pintarBoton();
+  $('carga').remove(); $('arriba').hidden = false; pintar(0); requestAnimationFrame(t => { antes = t; bucle(t); });
+}
+await empezar();
+console.info('JUEGO LISTO');
+// Botón «atrás» de Android: cierra lo que haya abierto; devuelve false si ya no queda nada
+window.garraAtras = () => {
+  if (!$('oferta').hidden && $('tienda').open) { $('oferta').hidden = true; return true; }
+  const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true; }
+  if (acto) { terminar(); return true; }
+  return false;
+};
+// Para probar el juego desde la consola del navegador
+window.garra = { cola, cabeza, dedos, entorno, THREE, get fisica() { return fisica; }, get jugada() { return jugada; }, get acto() { return acto; }, pintar, presentar, dar, terminar, pulsar, apretadas, guardado, set palanca(p) { palanca = p; }, get quedan() { return quedan; }, r, parar() { vivo = false; }, pagar() { pagada = true; pintarBoton(); } };

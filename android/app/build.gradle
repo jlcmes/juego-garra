@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' }
+
+def almacen = System.getenv('GARRA_KEYSTORE')   // ruta de la clave de subida
+def clave = System.getenv('GARRA_PASSWORD')
+
+android {
+    namespace 'io.github.jlcmes.garra'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.github.jlcmes.garra'   // no se puede cambiar después de publicar
+        minSdk 26
+        targetSdk 36
+        versionCode((System.getenv('GARRA_VERSION') ?: '1') as int)
+        versionName '1.0.' + (System.getenv('GARRA_VERSION') ?: '0')
+    }
+    // El juego es la misma carpeta que usa la web
+    sourceSets.main.assets.srcDirs = ['../../docs']
+    signingConfigs {
+        if (almacen) subida { storeFile file(almacen); storePassword clave; keyAlias 'garra'; keyPassword clave }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (almacen) signingConfig signingConfigs.subida
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { checkReleaseBuilds false }
+}

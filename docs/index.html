@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>La garra de los regalos</title>
+<meta name="claude:search" content="Juego 3D de máquina de gancho para niños pequeños: se echa una moneda, se mueve la garra con una palanca, un láser marca dónde va a caer y un botón la baja. Salen bolas que se abren con animales, dinosaurios y cochecitos en movimiento, y mini peluches, que se coleccionan. Con las piedrecitas se compran cosas en la tiendecita. Colores vivos, claw machine, arcade.">
+<meta name="description" content="Mueve la garra, apunta con el láser y colecciona animales, dinosaurios, coches y peluches.">
+<meta name="theme-color" content="#ffc62e">
+<meta property="og:title" content="La garra de los regalos">
+<meta property="og:description" content="Un juego de máquina de gancho en 3D para peques.">
+<meta property="og:image" content="https://jlcmes.github.io/juego-garra/iconos/cabecera.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="iconos/icono-192.png">
+<link rel="apple-touch-icon" href="iconos/icono-192.png">
+<style>
+@font-face{font-family:Grandstander;font-weight:600;font-display:swap;src:url(lib/fuentes/grandstander-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:Grandstander;font-weight:800;font-display:swap;src:url(lib/fuentes/grandstander-latin-800-normal.woff2) format('woff2')}
+@font-face{font-family:Grandstander;font-weight:900;font-display:swap;src:url(lib/fuentes/grandstander-latin-900-normal.woff2) format('woff2')}
+:root{color-scheme:light;--sol:#ffc62e;--maquina:#f2426e;--honda:#b81f49;--tinta:#4a1230;--crema:#fff6df;--mar:#0f9a9a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--sol);color:var(--tinta);font:600 17px/1.35 Grandstander,"Comic Sans MS",system-ui,sans-serif;user-select:none;-webkit-user-select:none;display:flex;flex-direction:column}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:4px solid #fff;outline-offset:3px}
+svg{display:block}
+h1,h2,p{margin:0}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#escena{flex:1;position:relative;min-height:0}
+#lienzo{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#carga{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;text-align:center;background:var(--sol);padding:24px;z-index:9}
+#carga h1{font-weight:900;font-size:clamp(34px,9vw,52px);line-height:1.02;max-width:9em}
+#barra{width:220px;height:18px;border-radius:9px;background:#e9a900;overflow:hidden}
+#barra i{display:block;height:100%;width:4%;background:var(--maquina);border-radius:9px;transition:width .3s}
+#arriba{position:absolute;inset:calc(10px + env(safe-area-inset-top)) 10px auto;display:flex;gap:8px;z-index:2;pointer-events:none}
+#arriba button{pointer-events:auto;height:50px;min-width:50px;padding:0 13px;border-radius:16px;background:var(--crema);box-shadow:0 4px 0 #d99a00;display:flex;align-items:center;justify-content:center;gap:7px;font-weight:800;font-size:18px;font-variant-numeric:tabular-nums}
+#arriba button:active{transform:translateY(3px);box-shadow:0 1px 0 #d99a00}
+#arriba svg{width:28px;height:28px}
+#sonido{margin-left:auto}
+#mira{position:absolute;right:10px;bottom:10px;width:76px;height:76px;border-radius:50%;background:var(--crema);border:5px solid var(--maquina);display:grid;place-items:center;z-index:2;transition:opacity .2s;overflow:hidden}
+#mira.no,#tiempo.no{opacity:0}
+#tiempo{position:absolute;left:10px;bottom:10px;width:76px;height:76px;border-radius:20px;background:#2a0a1c;border:5px solid var(--honda);color:#ffd447;display:grid;place-items:center;font-weight:900;font-size:40px;line-height:1;padding-top:6px;font-variant-numeric:tabular-nums;z-index:2;transition:opacity .2s}
+#tiempo.poco{color:#ff5a5a}
+#mira img{width:66px;height:66px}
+</style>
+<main id="escena">
+  <canvas id="lienzo" aria-label="Máquina de la garra llena de bolas y peluches"></canvas>
+  <div id="arriba" hidden>
+    <button id="abreTienda" aria-label="Tiendecita: tus piedrecitas"><svg viewBox="0 0 32 32"><path fill="#fff" stroke="#4a1230" stroke-width="2" d="M5 14h22v14H5z"/><path fill="#0f9a9a" stroke="#4a1230" stroke-width="2" stroke-linejoin="round" d="M13 28v-9h6v9z"/><path fill="#f2426e" stroke="#4a1230" stroke-width="2" stroke-linejoin="round" d="M6 4h20l3 9a3.7 3.7 0 0 1-6.5 1A4 4 0 0 1 16 14a4 4 0 0 1-6.500 0A3.700 3.700 0 0 1 3 13z"/></svg><span id="piedras">0</span><svg viewBox="0 0 32 32" style="width:20px;height:20px"><path fill="#1f9fe8" d="M6 12c3-7 12-9 18-5s7 13 1 18-16 4-20-1-2-7 1-12z"/><path fill="#bfe6ff" d="M10 13c2-4 6-5 9-4-3 1-6 3-7 6z"/></svg></button>
+    <button id="abreColeccion" aria-label="Mi colección"><svg viewBox="0 0 32 32"><path fill="#ffc62e" stroke="#4a1230" stroke-width="2" stroke-linejoin="round" d="m16 3 4 8.500 9 1.200-6.600 6.400 1.700 9.200L16 23.800 7.900 28.300l1.700-9.200L3 12.700l9-1.200z"/></svg><span id="cuantos">0</span></button>
+    <button id="sonido" aria-label="Sonido" aria-pressed="true"><svg viewBox="0 0 32 32"><path fill="#4a1230" d="M4 12v8h5l8 7V5l-8 7z"/><path id="ondas" fill="none" stroke="#4a1230" stroke-width="3" stroke-linecap="round" d="M21 11a7 7 0 0 1 0 10M25 7a13 13 0 0 1 0 18"/><path id="equis" hidden fill="none" stroke="#f2426e" stroke-width="3.500" stroke-linecap="round" d="m21 12 8 8m0-8-8 8"/></svg></button>
+  </div>
+  <div id="tiempo" class="no" role="timer" aria-label="Segundos que quedan"></div>
+  <div id="mira" class="no" aria-hidden="true"><img alt="" id="miraFoto"></div>
+  <div id="carga"><h1>La garra de los regalos</h1><div id="barra" role="progressbar" aria-label="Cargando"><i></i></div><p id="aviso">Llenando la máquina…</p></div>
+</main>
+
+<style>
+#consola{position:relative;background:var(--maquina);border-top:8px solid var(--honda);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:14px;z-index:3;touch-action:none}
+#lienzoMando{position:absolute;inset:0;width:100%;height:100%;pointer-events:none!important}
+#palanca,#gordo{position:relative;width:min(172px,43vw);height:min(172px,43vw);border-radius:50%;touch-action:none}
+#palanca{cursor:grab}
+@media (orientation:landscape) and (min-aspect-ratio:1/1){
+ #consola{position:absolute;inset:auto 0 0;background:none;border:0;pointer-events:none;padding:16px calc(22px + env(safe-area-inset-right)) calc(26px + env(safe-area-inset-bottom)) calc(22px + env(safe-area-inset-left))}
+ #palanca,#gordo{pointer-events:auto}
+ #mira{right:auto;left:50%;margin-left:-38px;bottom:8px}
+}
+</style>
+<section id="consola" aria-label="Mandos">
+  <canvas id="lienzoMando" aria-hidden="true"></canvas>
+  <div id="palanca" role="group" aria-label="Palanca: arrastra para mover la garra, o usa las flechas del teclado"></div>
+  <button id="gordo" aria-label="Echar moneda"></button>
+</section>
+
+<style>
+#premio{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:calc(26px + env(safe-area-inset-top)) 16px calc(30px + env(safe-area-inset-bottom));text-align:center;pointer-events:none}
+#premio h2{font-weight:900;font-size:clamp(36px,10vw,64px);line-height:1;color:#fff;-webkit-text-stroke:9px var(--tinta);paint-order:stroke fill}
+#premio p:empty{display:none}#premio p{margin-top:10px;font-weight:800;font-size:19px;background:var(--crema);border-radius:14px;padding:6px 14px;display:inline-block}
+#sigue{pointer-events:auto;font-weight:900;font-size:26px;background:var(--mar);color:#fff;border-radius:24px;padding:16px 44px 13px;box-shadow:0 8px 0 #076464}
+#sigue:active{transform:translateY(6px);box-shadow:0 2px 0 #076464}
+@media (orientation:landscape) and (max-height:520px){#premio{flex-direction:row;align-items:flex-end;text-align:left;padding:14px calc(18px + env(safe-area-inset-right)) 20px calc(18px + env(safe-area-inset-left))}#premio>div{align-self:center;width:31vw}#premio h2{font-size:clamp(24px,4.3vw,46px);-webkit-text-stroke-width:7px}#premio p{font-size:16px;margin-top:8px}#sigue{font-size:22px;padding:14px 26px 11px}}
+@media (orientation:landscape) and (max-height:520px){#tiempo,#mira{inset:10px 70px auto auto;margin:0;width:62px;height:62px;border-width:4px}#tiempo{font-size:32px}#mira{right:140px}#mira img{width:54px;height:54px}}
+body.enseña #consola,body.enseña #arriba,body.enseña #mira,body.enseña #tiempo{display:none}
+dialog{border:0;padding:0;width:min(720px,100vw);max-width:none;height:100dvh;max-height:none;margin:0 auto;background:var(--crema);color:var(--tinta)}
+dialog::backdrop{background:var(--sol)}
+dialog header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:calc(12px + env(safe-area-inset-top)) 16px 10px;background:var(--maquina);color:#fff}
+#tienda header{background:var(--mar)}
+dialog h2{font-weight:900;font-size:32px;line-height:1.1}
+dialog h3{margin:22px 16px 8px;font-weight:800;font-size:20px;line-height:1.2}
+.cierra{width:52px;height:52px;border-radius:16px;background:#fff;color:var(--tinta);display:grid;place-items:center}
+.cierra svg{width:26px;height:26px}
+.saldo{display:flex;align-items:center;gap:6px;font-weight:900;font-size:24px;margin-left:auto;margin-right:14px}
+.saldo svg,.precio svg{width:20px;height:20px}
+.rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:10px;padding:0 16px}
+.rejilla button{position:relative;border-radius:20px;background:#fff;padding:6px 4px 9px;font-weight:800;font-size:14px;line-height:1.1;display:flex;flex-direction:column;align-items:center;min-height:128px}
+.rejilla img{width:88px;height:88px}
+.rejilla .falta{background:#f1e3bf;color:#8a6d4a}
+.rejilla .falta img{filter:brightness(0);opacity:.16}
+.rejilla b{position:absolute;top:5px;right:6px;background:var(--mar);color:#fff;border-radius:10px;padding:1px 7px;font-size:14px}
+#listaCol h3{display:flex;align-items:center;gap:10px;min-height:48px}
+.avance,.hucha{height:14px;border-radius:7px;background:#e9d7ab;overflow:hidden}.avance{flex:1;max-width:180px}
+.avance i,.hucha i{display:block;height:100%;border-radius:7px;background:#1fb96a}
+.desfile{width:48px;height:48px;border-radius:50%;background:#1fb96a;display:grid;place-items:center;box-shadow:0 4px 0 #0c7a42;margin-left:auto}.desfile svg{width:24px;height:24px}
+.ok .rejilla button{background:#fff3b8}.ok .rejilla img{animation:baila 1.1s ease-in-out infinite}
+@keyframes baila{0%,100%{transform:rotate(-7deg)}25%{transform:translateY(-7px)}50%{transform:rotate(7deg)}75%{transform:translateY(-7px)}}
+#tienda .rejilla{grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:12px}
+#tienda .rejilla button{gap:6px;padding:8px 10px 12px;font-size:18px}
+#tienda .rejilla img{width:124px;height:124px}
+#tienda .puesto{box-shadow:inset 0 0 0 5px #1fb96a}
+#tienda .visto{background:#1fb96a;border-radius:50%;width:38px;height:38px;display:grid;place-items:center;padding:0;top:9px;right:9px}.visto svg{width:24px;height:24px}
+.precio{display:flex;align-items:center;gap:6px;font-weight:900;font-size:22px;line-height:1}.precio svg{width:24px;height:24px}
+.hucha{width:100%;max-width:130px}
+#sorpresa{margin:16px 16px 0;width:calc(100% - 32px);display:flex;align-items:center;gap:14px;text-align:left;background:var(--sol);border-radius:22px;padding:14px 16px}
+#sorpresa svg.caja{width:84px;height:84px;flex:none}
+#sorpresa strong{font-weight:900;font-size:21px;display:block;line-height:1.1;flex:1}
+#sorpresaPrecio{display:grid;justify-items:center;gap:6px;width:92px;flex:none}
+#oferta{position:fixed;inset:0;z-index:5;background:var(--sol);display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:center;gap:14px 34px;padding:16px;text-align:center}
+#ofertaFoto>*{display:block;width:min(270px,58vh,70vw);height:min(270px,58vh,70vw)}
+#oferta .datos{display:grid;justify-items:center;gap:12px;width:290px}#oferta .datos p:empty{display:none}
+#ofertaNombre{font-weight:900;font-size:30px;line-height:1.05}#ofertaPrecio{display:grid;justify-items:center;gap:8px;width:100%}#ofertaPrecio .precio{font-size:34px}#ofertaPrecio .precio svg{width:36px;height:36px}#ofertaPrecio .hucha{height:20px;border-radius:10px;max-width:220px;background:#fff4cf}
+#oferta .botones{display:flex;gap:22px}
+#oferta .botones button{width:92px;height:92px;border-radius:50%;display:grid;place-items:center}#oferta .botones svg{width:52px;height:52px}
+#ofertaSi{background:#1fb96a;box-shadow:0 8px 0 #0c7a42}#ofertaNo{background:#f0425e;box-shadow:0 8px 0 #a81d36}
+.pie{margin:22px 16px calc(24px + env(safe-area-inset-bottom));font-size:14px;color:#7a5140}
+.pie a{color:inherit}
+</style>
+<div id="premio" hidden aria-live="polite"><div><h2 id="premioNombre"></h2><p id="premioDetalle"></p><br><p id="premioGana"></p></div><button id="sigue">¡Otra vez!</button></div>
+
+<dialog id="coleccion" aria-labelledby="tc"><header><h2 id="tc">Mi colección</h2><button class="cierra" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m4 4 16 16M20 4 4 20" stroke="currentColor" stroke-width="4.500" stroke-linecap="round"/></svg></button></header><div id="listaCol"></div>
+<p class="pie">Animales y dinosaurios de Quaternius (quaternius.com) y vehículos de Kenney (kenney.nl), modelos libres (CC0). La colección se guarda solo en este dispositivo.</p></dialog>
+<dialog id="tienda" aria-labelledby="tt"><header><h2 id="tt">Tiendecita</h2><span class="saldo"><span id="saldo">0</span></span><button class="cierra" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m4 4 16 16M20 4 4 20" stroke="currentColor" stroke-width="4.500" stroke-linecap="round"/></svg></button></header>
+<button id="sorpresa"><svg class="caja" viewBox="0 0 64 64" stroke="#4a1230" stroke-width="3" stroke-linejoin="round"><path fill="#f2426e" d="M8 28h48v30H8z"/><path fill="#ff7796" d="M4 18h56v12H4z"/><path fill="#fff" d="M27 18h10v40H27z"/><path fill="#fff" d="M32 18C20 18 14 4 22 4s10 14 10 14 2-14 10-14 2 14-10 14z"/></svg><strong>Regalo sorpresa</strong><span id="sorpresaPrecio"></span></button>
+<div id="listaTienda"></div>
+<div id="oferta" hidden><div id="ofertaFoto"></div><div class="datos"><p id="ofertaNombre"></p><div id="ofertaPrecio"></div><p id="ofertaFalta"></p><div class="botones"><button id="ofertaNo" aria-label="No, volver"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19" stroke="#fff" stroke-width="4.500" stroke-linecap="round"/></svg></button><button id="ofertaSi" aria-label="Sí, comprar"><svg viewBox="0 0 24 24"><path d="m4 13 5.500 5.500L20 6" fill="none" stroke="#fff" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div></div><p class="pie">Ganas piedrecitas con cada regalo, y también si alguna cae por el hueco.</p></dialog>
+
+<script type="importmap">{"imports":{"three":"./lib/three/three.module.min.js","three/addons/":"./lib/three/addons/","@dimforge/rapier3d-compat":"./lib/rapier.js"}}</script>
+<script type="module">
+import('./juego.js').catch(e => { console.error(e); document.getElementById('aviso').textContent = 'No se ha podido abrir el juego. Cierra y vuelve a entrar.'; });
+if ('serviceWorker' in navigator && !window.Garra) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>

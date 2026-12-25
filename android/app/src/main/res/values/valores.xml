@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nombre">La garra de los regalos</string>
+    <color name="sol">#FFC62E</color>
+    <style name="Juego" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/sol</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
