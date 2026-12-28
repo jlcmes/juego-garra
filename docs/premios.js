@@ -25,6 +25,9 @@ const LISTA = {
   'Navidad': [['reno', 'Reno', 'un'], ['nieve', 'Muñeco de nieve', 'un'], ['osonavidad', 'Osito con gorro', 'un'], ['pollito', 'Pollito con bufanda', 'un']],
 };
 export const CATALOGO = Object.entries(LISTA).flatMap(([grupo, l]) => l.map(([id, nombre, un, modo]) => ({ id, nombre, un, grupo, modo: modo ?? GRUPOS[grupo].modo, tipo: GRUPOS[grupo].modo === 'botar' ? 'peluche' : 'bola' })));
+// El premio por tener todas las colecciones. No está en CATALOGO: ni sale en las máquinas ni cuenta en el total
+export const TESORO = { id: 'osooro', nombre: 'Osito de oro', un: 'un', grupo: 'Tesoro', modo: 'botar', tipo: 'peluche' };
+export const TARIMA_TESORO = '#8b4fe0';
 // Colores de juguete para los modelos que vienen muy apagados (nombre del material: color)
 const TONOS = {
   triceratops: { Purple: '#7a4fd0', LightBrown: '#cdb2ff', Brown: '#ffe2a0' },
@@ -41,7 +44,7 @@ const TONOS = {
   velero: { DarkWood: '#a5562c', LightWood: '#e09a55', Sail: '#fff3dc' }, crucero: { F2F2F2: '#ffffff', Black: '#24406e' }, barcogrande: { Fabric: '#fff6e2', DarkRed: '#e23a48' }, barcovikingo: { Red: '#e8404a', White: '#ffffff' },
   alpaca: { Main_Light: '#f6dfb8', Main: '#d9a86a' }, husky: { Material: '#6b7788', 'Material.001': '#ffffff' },
 };
-export const POR_ID = Object.fromEntries(CATALOGO.map(p => [p.id, p]));
+export const POR_ID = Object.fromEntries([...CATALOGO, TESORO].map(p => [p.id, p]));
 
 /* ---------- Peluches ---------- */
 const NEGRO = '#17130f';
@@ -109,6 +112,12 @@ const PELUCHES = {
     pieza(0, .45, 0, .27, .065, .26, '#ffffff', 1.2), pieza(.02, .62, -.01, .22, .18, .21, '#e3203a', .5, -.12, cono()), pieza(.07, .82, -.02, .075, .075, .075, '#ffffff', 1.3), ...bufanda('#e3203a')],
   pollito: () => [...cuerpo('#ffd23a', { tripa: '#ffe88a', morro: null, nariz: null, pies: '#ff9320' }), pieza(0, .15, .35, .07, .045, .07, '#ff9320', 0),
     ...[-1, 0, 1].map(k => pieza(k * .05, .54, 0, .03, .09, .03, '#ffd23a', 1, -k * .5)), ...bufanda('#2f8df0')],
+  osooro: () => [...cuerpo('#ffb81f', { tripa: '#ffd873', nariz: '#5a2a00', mejillas: null }),
+    ...dos(s => pieza(s * .27, .42, 0, .115, .115, .07, '#ffb81f')), ...dos(s => pieza(s * .27, .42, .045, .065, .065, .04, '#ffd873')),
+    // corona: aro, cinco puntas y sus joyas
+    pieza(0, .53, 0, .2, .055, .2, '#ffd12e', 0, 0, new THREE.CylinderGeometry(1, .92, 2, 28)),
+    ...[0, 1, 2, 3, 4].flatMap(i => { const a = Math.PI / 2 + i * Math.PI * 2 / 5, x = Math.cos(a) * .165, z = Math.sin(a) * .165;
+      return [pieza(x, .64, z, .09, .12, .09, '#ffd12e', 0, 0, cono()), pieza(x * 1.05, .77, z * 1.05, .035, .035, .035, i % 2 ? '#1f8fe8' : '#f0182f', 0), pieza(x * 1.22, .53, z * 1.22, .035, .035, .035, i % 2 ? '#f0182f' : '#1f8fe8', 0)]; })],
   elefante: () => [...cuerpo('#8fb6d8', { tripa: '#c6dcee', morro: null, nariz: null }),
     ...dos(s => pieza(s * .39, .24, -.03, .19, .23, .05, '#8fb6d8', .8)), ...dos(s => pieza(s * .39, .24, .015, .13, .165, .03, '#f6b9c6', .3)),
     ...[0, 1, 2, 3, 4].map(i => pieza(0, .13 - i * .065, .33 + Math.sin(i / 4 * 2.2) * .09, .075 - i * .006, .07, .075 - i * .006, '#8fb6d8', .5))],
@@ -142,6 +151,7 @@ function materialPelo() {
 }
 const CAPAS = 7;
 export const capasDePelo = { n: CAPAS };
+const oro = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .6, roughness: .24, emissive: '#5a3400' }); // el tesoro no lleva pelito: brilla
 const pelo = materialPelo(), geoPeluche = {}, geoPelo = {};
 function crearPeluche(id) {
   if (!geoPeluche[id]) {
@@ -150,8 +160,9 @@ function crearPeluche(id) {
     const gi = geoPelo[id] = g.clone();
     gi.setAttribute('capa', new THREE.InstancedBufferAttribute(Float32Array.from({ length: CAPAS }, (_, i) => (i + 1) / CAPAS), 1));
   }
-  const o = new THREE.Group(), base = new THREE.Mesh(geoPeluche[id], pelo);
+  const o = new THREE.Group(), base = new THREE.Mesh(geoPeluche[id], id === TESORO.id ? oro : pelo);
   base.castShadow = base.receiveShadow = true;
+  if (id === TESORO.id) { o.add(base); return o; }
   const f = new THREE.InstancedMesh(geoPelo[id], pelo, CAPAS);
   const I = new THREE.Matrix4(); for (let i = 0; i < CAPAS; i++) f.setMatrixAt(i, I);
   f.count = capasDePelo.n; f.receiveShadow = true; f.frustumCulled = false; f.userData.pelo = true;
@@ -227,7 +238,8 @@ export function crearBola(id, color) {
   const s = new THREE.Mesh(geoAbajo, plastico[color]), aro = new THREE.Mesh(geoAro, plastico[color]);
   s.castShadow = s.receiveShadow = true; arriba.castShadow = true;
   abajo.add(s, aro);
-  const f = figuraQuieta(id, .72); f.position.y = .05;
+  const f = figuraQuieta(id, .72), suelto = POR_ID[id].tipo === 'peluche'; f.position.y = suelto ? -.03 : .05;
+  if (suelto) f.scale.setScalar(.5); // en la máquina de bolas los peluches también van dentro de una
   g.add(abajo, arriba, f);
   g.userData = { abajo, arriba, figura: f };
   return g;

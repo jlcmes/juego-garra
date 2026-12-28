@@ -1,6 +1,6 @@
 # La garra de los regalos
 
-Juego 3D de máquina de gancho para peques. Se mueve la garra con una palanca, un láser marca dónde va a caer y salen bolas con animales, dinosaurios, coches, peces, barcos y astronautas, además de peluches. Hay 49 regalos en nueve colecciones.
+Juego 3D de máquina de gancho para peques. Se mueve la garra con una palanca, un láser marca dónde va a caer y salen bolas con animales, dinosaurios, coches, peces, barcos y astronautas, además de peluches. Hay 49 regalos en nueve colecciones. Con las piedrecitas que se ganan se puede jugar también a una máquina de bolas de girar la maneta, con los mismos regalos. Al completar todas las colecciones se consigue el osito de oro, y la garra y las máquinas se vuelven doradas.
 
 **Jugar:** https://jlcmes.github.io/juego-garra/
 
@@ -12,7 +12,7 @@ Juego 3D de máquina de gancho para peques. Se mueve la garra con una palanca, u
 | `android/` | La app de Android (`io.github.jlcmes.garra`) |
 | `play/` | Textos, icono, capturas y pasos para Google Play |
 
-Dentro de `docs/`: `fisica.js` (garra y choques), `premios.js` (catálogo y peluches), `juego.js` (partida, colección y tiendecita), `mando.js` (palanca y botón) y `sonido.js` (música, efectos y voz). No hay que compilar nada: se edita y se sube.
+Dentro de `docs/`: `fisica.js` (garra y choques), `premios.js` (catálogo y peluches), `juego.js` (partida, colección y tiendecita), `maquinita.js` (la máquina de bolas: dibujo, física y maneta), `mando.js` (palanca y botón) y `sonido.js` (música, efectos y voz). No hay que compilar nada: se edita y se sube.
 
 ## Probar en el ordenador
 
@@ -29,6 +29,12 @@ Y abrir http://localhost:8000
 2. Añade una línea en `LISTA`, dentro de `docs/premios.js`.
 
 Los clips de animación que reconoce son `quieto`, `andar`, `correr`, `saltar` y `saluda`.
+
+## Ajustar la máquina de bolas y el tesoro
+
+- **Precio de cada bola:** `PRECIO_BOLA`, en `docs/juego.js`.
+- **Qué bola sale:** `elegirBola`, en `docs/juego.js`. Es al azar entre las bolas que se ven dentro, y las que faltan en la colección tienen el doble de probabilidad.
+- **Tesoro:** `TESORO`, en `docs/premios.js`, es el osito de oro; `darTesoro`, en `docs/juego.js`, lo entrega y pone la garra y las máquinas de oro.
 
 ## La app de Android
 

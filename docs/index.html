@@ -79,6 +79,21 @@ h1,h2,p{margin:0}
 </section>
 
 <style>
+#consolaBolas{display:none;background:var(--maquina);border-top:8px solid var(--honda);padding:14px 16px calc(18px + env(safe-area-inset-bottom));align-items:center;justify-content:center;gap:16px;z-index:3}
+body.bolas #consolaBolas{display:flex}body.bolas #consola,body.bolas #mira,body.bolas #tiempo,body.enseña #consolaBolas{display:none}
+#girar{display:flex;align-items:center;gap:12px;height:84px;padding:0 24px;border-radius:28px;background:#1fb96a;color:#fff;font-weight:900;font-size:28px;box-shadow:0 8px 0 #0c7a42}
+#girar:active{transform:translateY(6px);box-shadow:0 2px 0 #0c7a42}
+#girar:disabled{opacity:.55}#girar.sin{background:#8b93a3;box-shadow:0 8px 0 #5d6472}
+#girar>svg{width:44px;height:44px}#girarPrecio{display:flex;align-items:center;gap:5px;background:var(--crema);color:var(--tinta);border-radius:16px;padding:8px 12px 5px;font-size:24px;line-height:1}#girarPrecio svg{width:22px;height:22px}
+#salirBolas{width:84px;height:84px;flex:none;border-radius:28px;background:#fff;display:grid;place-items:center;box-shadow:0 8px 0 #d9c9a4}#salirBolas svg{width:46px;height:46px}
+@media (orientation:landscape) and (min-aspect-ratio:1/1){#consolaBolas{position:absolute;inset:auto calc(18px + env(safe-area-inset-right)) calc(22px + env(safe-area-inset-bottom)) auto;background:none;border:0;padding:0;flex-direction:column-reverse;align-items:flex-end}}
+</style>
+<section id="consolaBolas" aria-label="Máquina de bolas">
+  <button id="salirBolas" aria-label="Volver a la garra"><svg viewBox="0 0 24 24"><path d="M20 12H5m7-7-7 7 7 7" fill="none" stroke="#4a1230" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button id="girar"><svg viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.600-5.700M17.500 2v5h-5" fill="none" stroke="#fff" stroke-width="3.200" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="girarTexto">Girar</span><span id="girarPrecio"><span></span><svg viewBox="0 0 32 32"><path fill="#1f9fe8" d="M6 12c3-7 12-9 18-5s7 13 1 18-16 4-20-1-2-7 1-12z"/><path fill="#bfe6ff" d="M10 13c2-4 6-5 9-4-3 1-6 3-7 6z"/></svg></span></button>
+</section>
+
+<style>
 #premio{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:calc(26px + env(safe-area-inset-top)) 16px calc(30px + env(safe-area-inset-bottom));text-align:center;pointer-events:none}
 #premio h2{font-weight:900;font-size:clamp(36px,10vw,64px);line-height:1;color:#fff;-webkit-text-stroke:9px var(--tinta);paint-order:stroke fill}
 #premio p:empty{display:none}#premio p{margin-top:10px;font-weight:800;font-size:19px;background:var(--crema);border-radius:14px;padding:6px 14px;display:inline-block}
@@ -116,10 +131,12 @@ dialog h3{margin:22px 16px 8px;font-weight:800;font-size:20px;line-height:1.2}
 #tienda .visto{background:#1fb96a;border-radius:50%;width:38px;height:38px;display:grid;place-items:center;padding:0;top:9px;right:9px}.visto svg{width:24px;height:24px}
 .precio{display:flex;align-items:center;gap:6px;font-weight:900;font-size:22px;line-height:1}.precio svg{width:24px;height:24px}
 .hucha{width:100%;max-width:130px}
-#sorpresa{margin:16px 16px 0;width:calc(100% - 32px);display:flex;align-items:center;gap:14px;text-align:left;background:var(--sol);border-radius:22px;padding:14px 16px}
+#abreBolas img{width:104px;height:104px;flex:none;margin:-6px -6px -6px -10px}
+#tienda .cerrado{background:#f1e3bf}#tienda .cerrado img{filter:brightness(0);opacity:.2}
+#sorpresa,#abreBolas{margin:16px 16px 0;width:calc(100% - 32px);display:flex;align-items:center;gap:14px;text-align:left;background:var(--sol);border-radius:22px;padding:14px 16px}
 #sorpresa svg.caja{width:84px;height:84px;flex:none}
-#sorpresa strong{font-weight:900;font-size:21px;display:block;line-height:1.1;flex:1}
-#sorpresaPrecio{display:grid;justify-items:center;gap:6px;width:92px;flex:none}
+#sorpresa strong,#abreBolas strong{font-weight:900;font-size:21px;display:block;line-height:1.1;flex:1}
+#sorpresaPrecio,#bolasPrecio{display:grid;justify-items:center;gap:6px;width:92px;flex:none}
 #oferta{position:fixed;inset:0;z-index:5;background:var(--sol);display:flex;flex-wrap:wrap;align-content:center;align-items:center;justify-content:center;gap:14px 34px;padding:16px;text-align:center}
 #ofertaFoto>*{display:block;width:min(270px,58vh,70vw);height:min(270px,58vh,70vw)}
 #oferta .datos{display:grid;justify-items:center;gap:12px;width:290px}#oferta .datos p:empty{display:none}
@@ -135,6 +152,7 @@ dialog h3{margin:22px 16px 8px;font-weight:800;font-size:20px;line-height:1.2}
 <dialog id="coleccion" aria-labelledby="tc"><header><h2 id="tc">Mi colección</h2><button class="cierra" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m4 4 16 16M20 4 4 20" stroke="currentColor" stroke-width="4.500" stroke-linecap="round"/></svg></button></header><div id="listaCol"></div>
 <p class="pie">Animales y dinosaurios de Quaternius (quaternius.com) y vehículos de Kenney (kenney.nl), modelos libres (CC0). La colección se guarda solo en este dispositivo.</p></dialog>
 <dialog id="tienda" aria-labelledby="tt"><header><h2 id="tt">Tiendecita</h2><span class="saldo"><span id="saldo">0</span></span><button class="cierra" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m4 4 16 16M20 4 4 20" stroke="currentColor" stroke-width="4.500" stroke-linecap="round"/></svg></button></header>
+<button id="abreBolas"><img alt="" id="bolasFoto"><strong>Máquina de bolas</strong><span id="bolasPrecio"></span></button>
 <button id="sorpresa"><svg class="caja" viewBox="0 0 64 64" stroke="#4a1230" stroke-width="3" stroke-linejoin="round"><path fill="#f2426e" d="M8 28h48v30H8z"/><path fill="#ff7796" d="M4 18h56v12H4z"/><path fill="#fff" d="M27 18h10v40H27z"/><path fill="#fff" d="M32 18C20 18 14 4 22 4s10 14 10 14 2-14 10-14 2 14-10 14z"/></svg><strong>Regalo sorpresa</strong><span id="sorpresaPrecio"></span></button>
 <div id="listaTienda"></div>
 <div id="oferta" hidden><div id="ofertaFoto"></div><div class="datos"><p id="ofertaNombre"></p><div id="ofertaPrecio"></div><p id="ofertaFalta"></p><div class="botones"><button id="ofertaNo" aria-label="No, volver"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19" stroke="#fff" stroke-width="4.500" stroke-linecap="round"/></svg></button><button id="ofertaSi" aria-label="Sí, comprar"><svg viewBox="0 0 24 24"><path d="m4 13 5.500 5.500L20 6" fill="none" stroke="#fff" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div></div><p class="pie">Ganas piedrecitas con cada regalo, y también si alguna cae por el hueco.</p></dialog>
