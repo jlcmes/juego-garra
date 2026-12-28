@@ -32,7 +32,7 @@ const TIENDA = [
 ];
 const COSA = Object.fromEntries(TIENDA.flatMap(t => t.cosas).map(c => [c.id, c]));
 const CIELO = '#ffbe1c', PISO = '#f29a00'; // colores normales de la sala
-const PRECIO_SORPRESA = 12, PRECIO_BOLA = 8, PREMIO_CONJUNTO = 15;
+const PRECIO_SORPRESA = 12, PRECIO_BOLA = 10, PREMIO_CONJUNTO = 15;
 const miembros = g => CATALOGO.filter(p => p.grupo === g), completo = g => miembros(g).every(p => guardado.col[p.id]);
 const conseguidos = () => CATALOGO.filter(p => guardado.col[p.id]).length;
 
