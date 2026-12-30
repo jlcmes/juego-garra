@@ -10,6 +10,7 @@ Juego 3D de máquina de gancho para peques. Se mueve la garra con una palanca, u
 | --- | --- |
 | `docs/` | El juego. Es lo que publica GitHub Pages y también lo que va dentro de la app |
 | `android/` | La app de Android (`io.github.jlcmes.garra`) |
+| `herramientas/` | `fotos.mjs`, que hace las fotos de los regalos y de la tiendecita |
 | `play/` | Textos, icono, capturas y pasos para Google Play |
 
 Dentro de `docs/`: `fisica.js` (garra y choques), `premios.js` (catálogo y peluches), `juego.js` (partida, colección y tiendecita), `maquinita.js` (la máquina de bolas: dibujo, física y maneta), `mando.js` (palanca y botón) y `sonido.js` (música, efectos y voz). No hay que compilar nada: se edita y se sube.
@@ -27,14 +28,22 @@ Y abrir http://localhost:8000
 
 1. Convierte el modelo `.glb` a un archivo `docs/modelos/nombre.json` con la forma `{"glb": "<el archivo en base64>"}`.
 2. Añade una línea en `LISTA`, dentro de `docs/premios.js`.
+3. Vuelve a hacer las fotos con `node herramientas/fotos.mjs` (dentro explica qué instalar). También hace falta si cambias algo de la tiendecita.
 
 Los clips de animación que reconoce son `quieto`, `andar`, `correr`, `saltar` y `saluda`.
 
 ## Ajustar la máquina de bolas y el tesoro
 
 - **Precio de cada bola:** `PRECIO_BOLA`, en `docs/juego.js`.
-- **Qué bola sale:** `elegirBola`, en `docs/juego.js`. Es al azar entre las bolas que se ven dentro, y las que faltan en la colección tienen el doble de probabilidad.
+- **Qué bola sale:** `elegirBola`, en `docs/juego.js`. Es al azar entre las bolas que hay dentro, y las que faltan en la colección tienen el doble de probabilidad.
 - **Tesoro:** `TESORO`, en `docs/premios.js`, es el osito de oro; `darTesoro`, en `docs/juego.js`, lo entrega y pone la garra y las máquinas de oro.
+
+## Que vaya fluido en móviles modestos
+
+- **Bolas:** son opacas y `crearMonton` (`docs/premios.js`) las dibuja todas de una vez. Lo que llevan dentro es solo un nombre.
+- **Modelos:** `cargarModelo` los descarga al ir a abrir una bola. En el láser, la colección y la tiendecita se usan las fotos de `docs/fotos/`.
+- **Peluches:** los que hay sueltos en la máquina usan una versión ligera (`LIGERO`); la completa solo se ve al enseñarlos.
+- **Calidad:** `NIVELES`, en `docs/juego.js`. Si va a tirones, el juego baja solo la nitidez, el pelo y, en el último nivel, las sombras. Recuerda el nivel una semana.
 
 ## La app de Android
 

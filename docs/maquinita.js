@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { crearBola, COLORES_BOLA } from './premios.js';
+import { crearBola, crearMonton, COLORES_BOLA } from './premios.js';
 
 const VUELTA = Math.PI * 2, DIENTE = Math.PI / 6;     // la maneta hace «clac» en cada diente
 const N_BOLAS = 24, ESCALA = .66, RADIO = .46 * ESCALA; // bolas de dentro: cuántas y su tamaño
@@ -103,20 +103,20 @@ export function crearMaquinita(o) {
   const LX = ANCHO - .14, LZ = FONDO - .12, SUELO = Y.cuerpo + .03;
   pared(0, SUELO - 1, 0, 4, 1, 4); pared(0, Y.urna + 3, 0, 4, 1, 4); // el techo queda alto: las bolas entran por debajo de él
   for (const s of [-1, 1]) { pared(s * (LX + 1), 5, 0, 1, 5, 4); pared(0, 5, s * (LZ + 1), 4, 5, 1); }
-  const bolas = [];
+  const bolas = [], monton = crearMonton(N_BOLAS + 1, ESCALA); escena.add(monton.grupo);
   function meter(y) {
     const id = o.elegir(o.ids(), bolas.map(b => b.id)); if (!id) return;
-    const color = Math.floor(Math.random() * COLORES_BOLA.length), obj = crearBola(id, color); obj.scale.setScalar(ESCALA); escena.add(obj);
+    const color = Math.floor(Math.random() * COLORES_BOLA.length);
     const cuerpo = mundo.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation((Math.random() - .5) * 2, y, (Math.random() - .5) * 1.4)
       .setRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() - .5, Math.random() * 6, Math.random() - .5))).setAngularDamping(1));
     mundo.createCollider(RAPIER.ColliderDesc.ball(RADIO).setRestitution(.25).setFriction(.4), cuerpo);
-    bolas.push({ id, color, obj, cuerpo });
+    bolas.push({ id, color, cuerpo });
   }
   function remover() { for (const { cuerpo } of bolas) cuerpo.applyImpulse({ x: (Math.random() - .5) * .1, y: Math.random() ** 3 * .14, z: (Math.random() - .5) * .1 }, true); }
   let resto = 0;
   function moverBolas(dt) {
     for (resto = Math.min(resto + dt, PASO * 5); resto >= PASO; resto -= PASO) mundo.step();
-    for (const { obj, cuerpo } of bolas) { obj.position.copy(cuerpo.translation()); obj.quaternion.copy(cuerpo.rotation()); }
+    monton.colocar(bolas);
   }
   for (let i = 0; i < N_BOLAS; i++) { meter(SUELO + .4 + (i % 4) * .5); for (let k = 0; k < 25; k++) mundo.step(); }
   for (let k = 0; k < 120; k++) mundo.step();
@@ -133,7 +133,8 @@ export function crearMaquinita(o) {
   }
   function soltar() {
     const id = o.elegir(bolas.map(b => b.id)), i = bolas.findIndex(b => b.id === id); if (i < 0) return;
-    fuera = bolas.splice(i, 1)[0]; mundo.removeRigidBody(fuera.cuerpo);
+    fuera = bolas.splice(i, 1)[0]; fuera.obj = crearBola(fuera.color); fuera.obj.scale.setScalar(ESCALA);
+    fuera.obj.position.copy(fuera.cuerpo.translation()); fuera.obj.quaternion.copy(fuera.cuerpo.rotation()); escena.add(fuera.obj); mundo.removeRigidBody(fuera.cuerpo);
     fuera.y0 = fuera.obj.position.y; fase = 'caer'; t = giro = dientes = 0; sola = false; dedo = null; suena.cierra(); o.alSoltar(fuera.id, fuera.color);
   }
   function coger() {
@@ -197,6 +198,7 @@ export function crearMaquinita(o) {
   return {
     escena, camara, encuadrar, avanzar, accionar, tocar, arrastrar, levantar, girar,
     get fase() { return fase; },
+    sombras(si) { sol.castShadow = si; },
     fondo(cielo, piso) { escena.background = new THREE.Color(cielo); suelo.material.color.set(piso); },
     /** Prepara la escena para fotografiarla sola, sin sala; devuelve la función que la deja como estaba */
     posar() {

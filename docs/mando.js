@@ -56,13 +56,13 @@ export function crearMando(lienzo, zonaPalanca, zonaBoton) {
 
   const AMARILLO = new THREE.Color('#ffb400'), VERDE = new THREE.Color('#12b85c'), LUZ_A = new THREE.Color('#ffc400'), LUZ_V = new THREE.Color('#19ff7c');
   const inclinado = 1.02, suelo = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), rayo = new THREE.Raycaster(), v2 = new THREE.Vector2();
-  let ancho = 0, alto = 0, t = 0, x = 0, y = 0, baja = 0, brilloB = 0, brilloP = 0;
+  let nitidez = 2, ancho = 0, alto = 0, t = 0, x = 0, y = 0, baja = 0, brilloB = 0, brilloP = 0;
 
   // Coloca cada pieza justo debajo de su zona táctil
   function colocar() {
     const c = lienzo.getBoundingClientRect(); if (!c.width || !c.height) return false;
     if (Math.abs(c.width - ancho) < 1 && Math.abs(c.height - alto) < 1) return true;
-    ancho = c.width; alto = c.height; r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); r.setSize(ancho, alto, false);
+    ancho = c.width; alto = c.height; r.setPixelRatio(nitidez); r.setSize(ancho, alto, false);
     const D = 26; cam.aspect = ancho / alto; cam.position.set(0, Math.sin(inclinado) * D, Math.cos(inclinado) * D); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     const porPixel = 2 * D * Math.tan(cam.fov * Math.PI / 360) / alto;
     for (const [g, z, k, baj] of [[P, zonaPalanca, .5, .13], [B, zonaBoton, .52, .03]]) {
@@ -73,6 +73,7 @@ export function crearMando(lienzo, zonaPalanca, zonaBoton) {
   }
 
   return {
+    nitidez(n) { nitidez = n; ancho = 0; }, // píxeles reales por cada píxel de pantalla
     pintar(dt, s) {
       if (!colocar()) return;
       t += dt; const k = Math.min(1, dt * 16);

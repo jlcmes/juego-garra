@@ -48,9 +48,10 @@ export const POR_ID = Object.fromEntries([...CATALOGO, TESORO].map(p => [p.id, p
 
 /* ---------- Peluches ---------- */
 const NEGRO = '#17130f';
+let finura = [14, 10]; // lados de las esferas: lo ajusta crearPeluche
 // Una pieza: esfera estirada en una posición, con su color y su largo de pelo
 function pieza(x, y, z, rx, ry, rz, color, pelo = 1, giro = 0, forma) {
-  const g = (forma ?? new THREE.SphereGeometry(1, 14, 10)).toNonIndexed();
+  const g = (forma ?? new THREE.SphereGeometry(1, ...finura)).toNonIndexed();
   g.deleteAttribute('uv');
   g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
     new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, giro)), new THREE.Vector3(rx, ry, rz)));
@@ -149,73 +150,78 @@ function materialPelo() {
   };
   return m;
 }
-const CAPAS = 7;
-export const capasDePelo = { n: CAPAS };
+// Dos versiones de cada peluche: la fina, para enseñarlo solo, y la ligera, para los que hay sueltos en la máquina.
+// Cada capa de pelo vuelve a dibujar el peluche entero, así que capas y lados son lo que más pesa en un móvil.
+const FINO = { lados: [14, 10], capas: 7 }, LIGERO = { lados: [10, 7], capas: 4 };
+export const capasDePelo = { n: LIGERO.capas }; // capas de los ligeros: baja si el móvil va justo
 const oro = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .6, roughness: .24, emissive: '#5a3400' }); // el tesoro no lleva pelito: brilla
-const pelo = materialPelo(), geoPeluche = {}, geoPelo = {};
-function crearPeluche(id) {
-  if (!geoPeluche[id]) {
-    const g = geoPeluche[id] = mergeGeometries(PELUCHES[id]());
-    g.computeBoundingSphere();
-    const gi = geoPelo[id] = g.clone();
-    gi.setAttribute('capa', new THREE.InstancedBufferAttribute(Float32Array.from({ length: CAPAS }, (_, i) => (i + 1) / CAPAS), 1));
-  }
-  const o = new THREE.Group(), base = new THREE.Mesh(geoPeluche[id], id === TESORO.id ? oro : pelo);
-  base.castShadow = base.receiveShadow = true;
-  if (id === TESORO.id) { o.add(base); return o; }
-  const f = new THREE.InstancedMesh(geoPelo[id], pelo, CAPAS);
-  const I = new THREE.Matrix4(); for (let i = 0; i < CAPAS; i++) f.setMatrixAt(i, I);
-  f.count = capasDePelo.n; f.receiveShadow = true; f.frustumCulled = false; f.userData.pelo = true;
-  o.add(base, f);
+const pelo = materialPelo(), geometrias = {};
+function geometriasPeluche(id, fino) {
+  return geometrias[id + fino] ??= (() => {
+    const { lados, capas } = fino ? FINO : LIGERO; finura = lados;
+    const base = mergeGeometries(PELUCHES[id]()); base.computeBoundingSphere();
+    const pelito = base.clone(); pelito.setAttribute('capa', new THREE.InstancedBufferAttribute(Float32Array.from({ length: capas }, (_, i) => (i + 1) / capas), 1));
+    return { base, pelito, capas };
+  })();
+}
+function crearPeluche(id, fino = false) {
+  const g = geometriasPeluche(id, fino), o = new THREE.Group(), base = new THREE.Mesh(g.base, id === TESORO.id ? oro : pelo);
+  base.castShadow = base.receiveShadow = true; o.add(base);
+  if (id === TESORO.id) return o;
+  const f = new THREE.InstancedMesh(g.pelito, pelo, g.capas), I = new THREE.Matrix4();
+  for (let i = 0; i < g.capas; i++) f.setMatrixAt(i, I);
+  if (!fino) { f.count = capasDePelo.n; f.userData.pelo = true; }
+  f.receiveShadow = true; f.frustumCulled = false; o.add(f);
   return o;
 }
 
 /* ---------- Modelos de las bolas ---------- */
-const modelos = {};
-export async function cargarModelos(avance) {
-  const l = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), ids = CATALOGO.filter(p => p.tipo === 'bola').map(p => p.id);
-  let n = 0;
-  await Promise.all(ids.map(async id => {
-    try {
-      const g = await l.parseAsync(Uint8Array.from(atob((await (await fetch(`modelos/${id}.json`)).json()).glb), c => c.charCodeAt(0)).buffer, '');
-      const caja = new THREE.Box3(), v = new THREE.Vector3(), clip = g.animations.find(a => a.name === 'quieto') ?? g.animations[0];
-      if (clip) { const m = new THREE.AnimationMixer(g.scene); m.clipAction(clip).play(); m.update(.01); }
-      g.scene.updateMatrixWorld(true);
-      // Copia quieta y ligera para ver el muñeco dentro de su bola
-      const quieto = new THREE.Group();
-      g.scene.traverse(o => {
-        if (!o.isMesh) return;
-        const p = o.geometry.attributes.position, pos = new Float32Array(p.count * 3);
-        for (let i = 0; i < p.count; i++) { o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld); v.toArray(pos, i * 3); caja.expandByPoint(v); }
-        const h = new THREE.BufferGeometry();
-        h.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-        if (o.geometry.attributes.color) h.setAttribute('color', o.geometry.attributes.color);
-        if (o.geometry.index) h.setIndex(o.geometry.index);
-        h.computeVertexNormals();
-        const tono = TONOS[id]?.[o.material.name]; if (tono) o.material.color.set(tono);
-        o.material.metalness = 0; o.material.roughness = o.material.name === 'vehiculo' ? .35 : .6;
-        o.castShadow = true; o.frustumCulled = false;
-        quieto.add(new THREE.Mesh(h, o.material));
-      });
-      modelos[id] = { escena: g.scene, clips: g.animations, quieto, caja, talla: caja.getSize(new THREE.Vector3()), centro: caja.getCenter(new THREE.Vector3()) };
-    } catch (e) { console.warn('No se pudo cargar', id, e); }
-    avance?.(++n / ids.length);
-  }));
+// Cada modelo se descarga y se prepara la primera vez que hace falta, no al empezar: en las máquinas solo se ven bolas cerradas.
+const modelos = {}, pedidos = {};
+let lector = null;
+/** Deja listo el modelo de un premio. Nunca falla: si no se puede descargar, figuraViva enseña su foto */
+export function cargarModelo(id) {
+  if (POR_ID[id].tipo === 'peluche') return Promise.resolve();
+  return pedidos[id] ??= preparar(id).catch(e => { console.warn('No se pudo cargar', id, e); delete pedidos[id]; });
 }
+async function preparar(id) {
+  lector ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const g = await lector.parseAsync(Uint8Array.from(atob((await (await fetch(rutaModelo(id))).json()).glb), c => c.charCodeAt(0)).buffer, '');
+  const caja = new THREE.Box3(), v = new THREE.Vector3(), clip = g.animations.find(a => a.name === 'quieto') ?? g.animations[0];
+  if (clip) { const m = new THREE.AnimationMixer(g.scene); m.clipAction(clip).play(); m.update(.01); }
+  g.scene.updateMatrixWorld(true);
+  g.scene.traverse(o => {
+    if (!o.isMesh) return;
+    for (let i = 0; i < o.geometry.attributes.position.count; i++) caja.expandByPoint(o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld));
+    const tono = TONOS[id]?.[o.material.name]; if (tono) o.material.color.set(tono);
+    o.material.metalness = 0; o.material.roughness = o.material.name === 'vehiculo' ? .35 : .6;
+    o.castShadow = true; o.frustumCulled = false;
+  });
+  modelos[id] = { escena: g.scene, clips: g.animations, caja, talla: caja.getSize(new THREE.Vector3()), centro: caja.getCenter(new THREE.Vector3()) };
+}
+export const rutaModelo = id => `modelos/${id}.json`;
+export const rutaFoto = id => `fotos/${id}.webp`; // se generan con herramientas/fotos.mjs
+const imagenes = {};
+/** Trae todas las fotos a memoria: el láser las enseña al momento y sirven de repuesto si falta un modelo */
+export function precargarFotos() { for (const id in POR_ID) (imagenes[id] = new Image()).src = rutaFoto(id); }
 export const peluche = id => { const o = crearPeluche(id); o.scale.setScalar(PELUCHE); return o; };
-export const disponible = p => p.tipo === 'peluche' || !!modelos[p.id];
 
-// Figura quieta, centrada y del tamaño pedido
+// Figura quieta, centrada y del tamaño pedido, para las fotos. El modelo tiene que estar cargado
 export function figuraQuieta(id, talla) {
-  if (POR_ID[id].tipo === 'peluche') return crearPeluche(id);
-  const m = modelos[id], g = new THREE.Group(), q = m.quieto.clone(), k = talla / m.talla.length();
-  q.scale.setScalar(k); q.position.copy(m.centro).multiplyScalar(-k); g.add(q);
+  if (POR_ID[id].tipo === 'peluche') return crearPeluche(id, true);
+  const m = modelos[id], g = new THREE.Group(), k = talla / m.talla.length();
+  m.escena.scale.setScalar(k); m.escena.position.copy(m.centro).multiplyScalar(-k); g.add(m.escena);
   return g;
 }
 // Figura para la presentación: con los pies en el suelo y sus animaciones
 export function figuraViva(id) {
   const g = new THREE.Group();
-  if (POR_ID[id].tipo === 'peluche') { const p = crearPeluche(id); p.scale.setScalar(2.05); p.position.y = 1.2; g.add(p); return { obj: g, info: POR_ID[id] }; }
+  if (POR_ID[id].tipo === 'peluche') { const p = crearPeluche(id, true); p.scale.setScalar(2.05); p.position.y = 1.2; g.add(p); return { obj: g, info: POR_ID[id] }; }
+  if (!modelos[id]) { // sin conexión y sin haberlo visto antes: su foto, dando botes
+    const t = new THREE.Texture(imagenes[id]); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), new THREE.MeshBasicMaterial({ map: t, alphaTest: .5, side: THREE.DoubleSide, toneMapped: false }));
+    f.position.y = 1.1; g.add(f); return { obj: g, info: { ...POR_ID[id], modo: 'botar' } };
+  }
   const m = modelos[id], k = Math.min(2.3 / Math.max(m.talla.x, m.talla.z), 2 / m.talla.y);
   m.escena.scale.setScalar(k); m.escena.position.set(-m.centro.x * k, -m.caja.min.y * k, -m.centro.z * k);
   g.add(m.escena);
@@ -228,25 +234,36 @@ export function figuraViva(id) {
 /* ---------- Bolas ---------- */
 export const COLORES_BOLA = ['#f0304a', '#ff9417', '#ffd021', '#21b573', '#1f8fe8', '#9a4fe0', '#ff6fae'];
 const R = .44;
-const geoAbajo = new THREE.SphereGeometry(R, 32, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
-const geoArriba = new THREE.SphereGeometry(R, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2);
-const geoAro = new THREE.TorusGeometry(R - .002, .017, 8, 40).rotateX(Math.PI / 2);
-const plastico = COLORES_BOLA.map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: .22, clearcoat: 1, clearcoatRoughness: .08, side: THREE.DoubleSide }));
-const cristal = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transparent: true, opacity: .2, roughness: .03, clearcoat: 1, clearcoatRoughness: .02, envMapIntensity: 2.2, depthWrite: false });
-export function crearBola(id, color) {
-  const g = new THREE.Group(), abajo = new THREE.Group(), arriba = new THREE.Mesh(geoArriba, cristal);
-  const s = new THREE.Mesh(geoAbajo, plastico[color]), aro = new THREE.Mesh(geoAro, plastico[color]);
-  s.castShadow = s.receiveShadow = true; arriba.castShadow = true;
-  abajo.add(s, aro);
-  const f = figuraQuieta(id, .72), suelto = POR_ID[id].tipo === 'peluche'; f.position.y = suelto ? -.03 : .05;
-  if (suelto) f.scale.setScalar(.5); // en la máquina de bolas los peluches también van dentro de una
-  g.add(abajo, arriba, f);
-  g.userData = { abajo, arriba, figura: f };
+// Bola cerrada y opaca: media de color con su aro y media blanca. Lo que lleva dentro no se ve hasta que se abre
+const media = arriba => new THREE.SphereGeometry(R, 28, 9, 0, Math.PI * 2, arriba ? 0 : Math.PI / 2, Math.PI / 2);
+const geoArriba = media(true), geoAbajo = mergeGeometries([media(false), new THREE.TorusGeometry(R - .002, .02, 6, 28).rotateX(Math.PI / 2)]);
+const matAbajo = new THREE.MeshStandardMaterial({ roughness: .22, side: THREE.DoubleSide }), matArriba = new THREE.MeshStandardMaterial({ color: '#fff6ea', roughness: .2, side: THREE.DoubleSide });
+const tinte = COLORES_BOLA.map(c => new THREE.Color(c)), matColor = tinte.map(c => { const m = matAbajo.clone(); m.color.copy(c); return m; });
+/** Una bola suelta con sus dos mitades por separado, para poder abrirla */
+export function crearBola(color) {
+  const g = new THREE.Group(), abajo = new THREE.Mesh(geoAbajo, matColor[color]), arriba = new THREE.Mesh(geoArriba, matArriba);
+  for (const m of [abajo, arriba]) { m.castShadow = m.receiveShadow = true; g.add(m); }
+  g.userData = { abajo, arriba };
   return g;
+}
+/** Muchas bolas cerradas dibujadas de una vez: dos llamadas a la gráfica en total, haya las que haya */
+export function crearMonton(max, escala = 1) {
+  const grupo = new THREE.Group(), partes = [new THREE.InstancedMesh(geoAbajo, matAbajo, max), new THREE.InstancedMesh(geoArriba, matArriba, max)];
+  for (const m of partes) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; grupo.add(m); }
+  const m4 = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3().setScalar(escala);
+  return {
+    grupo,
+    /** `bolas` = lista de { cuerpo, color }, con el cuerpo de la física */
+    colocar(bolas) {
+      bolas.forEach(({ cuerpo, color }, i) => { m4.compose(p.copy(cuerpo.translation()), q.copy(cuerpo.rotation()), s); for (const m of partes) m.setMatrixAt(i, m4); partes[0].setColorAt(i, tinte[color]); });
+      for (const m of partes) { m.count = bolas.length; m.instanceMatrix.needsUpdate = true; }
+      if (partes[0].instanceColor) partes[0].instanceColor.needsUpdate = true;
+    },
+  };
 }
 
 export function geometriaPiedra() {
-  const g = new THREE.IcosahedronGeometry(.165, 3), p = g.attributes.position, v = new THREE.Vector3();
+  const g = new THREE.IcosahedronGeometry(.165, 2), p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
     const k = 1 + .1 * Math.sin(v.x * 17 + 1) * Math.cos(v.z * 14) + .07 * Math.sin(v.y * 21);

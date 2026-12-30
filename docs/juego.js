@@ -1,9 +1,10 @@
 // La máquina en 3D, la partida, la colección y la tiendecita.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { crearFisica, Jugada, DT, W, D, HUECO, RIEL, DEDO, ARRIBA, CENTRO } from './fisica.js';
-import { CATALOGO, GRUPOS, TESORO, TARIMA_TESORO, POR_ID, cargarModelos, disponible, crearBola, figuraQuieta, figuraViva, peluche, geometriaPiedra, COLORES_BOLA, COLORES_PIEDRA, capasDePelo } from './premios.js';
+import { CATALOGO, GRUPOS, TESORO, TARIMA_TESORO, POR_ID, cargarModelo, rutaModelo, rutaFoto, precargarFotos, crearBola, crearMonton, figuraQuieta, figuraViva, peluche, geometriaPiedra, COLORES_BOLA, COLORES_PIEDRA, capasDePelo } from './premios.js';
 import { crearMando } from './mando.js';
 import { crearMaquinita } from './maquinita.js';
 import * as audio from './sonido.js';
@@ -39,7 +40,17 @@ const conseguidos = () => CATALOGO.filter(p => guardado.col[p.id]).length;
 /* ---------- Escena ---------- */
 const lienzo = $('lienzo');
 const r = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true, powerPreference: 'high-performance' });
-let nitidez = Math.min(devicePixelRatio || 1, 2);
+/* Calidad según lo que aguante el aparato. Un móvil empieza en el nivel 1, y si va a tirones baja solo (ver bucle).
+   El nivel se recuerda una semana, para no empezar cada vez a trompicones. */
+const NIVELES = [{ nitidez: 2, pelo: 4, sombras: true }, { nitidez: 1.5, pelo: 4, sombras: true }, { nitidez: 1.25, pelo: 3, sombras: true }, { nitidez: 1, pelo: 2, sombras: true }, { nitidez: 1, pelo: 1, sombras: false }];
+const CLAVE_NIVEL = 'garra-calidad';
+let nivel = matchMedia('(pointer:coarse)').matches ? 1 : 0;
+try { const c = JSON.parse(localStorage.getItem(CLAVE_NIVEL)); if (NIVELES[c?.nivel] && Date.now() - c.cuando < 7 * 864e5) nivel = c.nivel; } catch {}
+const nitidez = () => Math.min(devicePixelRatio || 1, NIVELES[nivel].nitidez);
+function aplicarNivel() {
+  const n = NIVELES[nivel]; capasDePelo.n = n.pelo; escena.traverse(o => { if (o.userData.pelo) o.count = n.pelo; });
+  foco.castShadow = luzSala.castShadow = n.sombras; maquinita.sombras(n.sombras); mando.nitidez(nitidez()); anchoAnt = 0; encuadrar();
+}
 r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1;
 r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.autoClear = false;
 const escena = new THREE.Scene(), camara = new THREE.PerspectiveCamera(30, 1, 2, 60);
@@ -61,14 +72,16 @@ const interior = new THREE.MeshStandardMaterial({ roughness: .75 });
 const cromo = new THREE.MeshStandardMaterial({ color: '#e6ebf0', metalness: 1, roughness: .18 });
 const metalGarra = new THREE.MeshStandardMaterial({ metalness: 1, roughness: .2 });
 
-function caja(ancho, alto, fondo, x, y, z, mat, radio = .1, sombra = false) {
-  const m = new THREE.Mesh(new RoundedBoxGeometry(ancho, alto, fondo, 4, Math.min(radio, ancho / 2.01, alto / 2.01, fondo / 2.01)), mat);
-  m.position.set(x, y, z); m.receiveShadow = true; m.castShadow = sombra; escena.add(m); return m;
+const fijas = new Map(); // piezas que no se mueven, por material: fundirFijas las junta para dibujarlas de una vez
+function caja(ancho, alto, fondo, x, y, z, mat, radio = .1) {
+  const g = new RoundedBoxGeometry(ancho, alto, fondo, 3, Math.min(radio, ancho / 2.01, alto / 2.01, fondo / 2.01)).translate(x, y, z);
+  if (!fijas.has(mat)) fijas.set(mat, []); fijas.get(mat).push(g);
 }
+function fundirFijas() { for (const [mat, l] of fijas) { const m = new THREE.Mesh(mergeGeometries(l), mat); m.receiveShadow = true; escena.add(m); } fijas.clear(); }
 function dibujo(an, al, f) { const c = document.createElement('canvas'); c.width = an; c.height = al; f(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
 
 let maquinita = null, enMaquinita = false; // la máquina de bolas y si se está jugando con ella
-const bombillas = [];
+const bombillas = []; // dos materiales: se encienden por turnos
 function maquina() {
   const X = W + .16, Z = D + .16, ALTO = 5;
   // suelo con el hueco de los premios
@@ -112,11 +125,11 @@ function maquina() {
     c.fillText('La garra de los regalos', 570, 116);
   }), transparent: true, emissive: '#ffffff', emissiveIntensity: .18, roughness: .4 }));
   rotulo.position.set(0, 3.55, -D + .03); escena.add(rotulo);
-  const g = new THREE.SphereGeometry(.07, 12, 8);
+  const luces = [[], []];
   for (let i = 0; i < 15; i++) for (const s of [-1, 1]) {
-    const b = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#fff4c0', emissive: '#ffd65a', emissiveIntensity: 1, roughness: .3 }));
-    b.position.set(-2.38 + i * .34, 3.55 + s * .54, -D + .06); escena.add(b); bombillas.push(b);
+    luces[i % 2].push(new THREE.SphereGeometry(.07, 10, 6).translate(-2.38 + i * .34, 3.55 + s * .54, -D + .06));
   }
+  for (const l of luces) { const m = new THREE.MeshStandardMaterial({ color: '#fff4c0', emissive: '#ffd65a', emissiveIntensity: 1, roughness: .3 }); escena.add(new THREE.Mesh(mergeGeometries(l), m)); bombillas.push(m); }
   // cristales
   const vidrio = new THREE.MeshPhysicalMaterial({ color: '#dff6ff', transparent: true, opacity: .07, roughness: .02, clearcoat: 1, envMapIntensity: 1.2, depthWrite: false });
   const lado = new THREE.PlaneGeometry(Z * 2, ALTO);
@@ -173,26 +186,28 @@ function vestir(p = guardado.puesto) {
 
 /* ---------- Premios dentro de la máquina ---------- */
 let fisica, jugada, piedras;
+const monton = crearMonton(N_BOLAS + 6); escena.add(monton.grupo);
 const m4 = new THREE.Matrix4(), v3 = new THREE.Vector3(), q4 = new THREE.Quaternion(), uno = new THREE.Vector3(1, 1, 1);
 function elegir(tipo) { // repartido, y con preferencia por los que faltan en la colección
   const hay = {}; for (const p of fisica.premios) if (p.id) hay[p.id] = (hay[p.id] || 0) + 1;
-  return CATALOGO.filter(p => p.tipo === tipo && disponible(p)).map(p => ({ p, n: (hay[p.id] || 0) - (guardado.col[p.id] ? 0 : .6) + Math.random() * .9 })).sort((a, b) => a.n - b.n)[0]?.p;
+  return CATALOGO.filter(p => p.tipo === tipo).map(p => ({ p, n: (hay[p.id] || 0) - (guardado.col[p.id] ? 0 : .6) + Math.random() * .9 })).sort((a, b) => a.n - b.n)[0]?.p;
 }
 function meter(tipo, y = 4.4 + Math.random()) {
   let x, z; do { x = -2.4 + Math.random() * 4.8; z = -1.7 + Math.random() * 3.2; } while ((x < -.7 && z > -.2) || Math.hypot(x - fisica.garra.x, z - fisica.garra.z) < 1.3);
   if (tipo === 'piedra') return fisica.anadir('piedra', x, y, z);
   const e = elegir(tipo); if (!e) return;
-  const color = Math.floor(Math.random() * COLORES_BOLA.length), obj = tipo === 'bola' ? crearBola(e.id, color) : peluche(e.id);
-  escena.add(obj); fisica.anadir(tipo, x, y, z, { id: e.id, obj, color });
+  const color = Math.floor(Math.random() * COLORES_BOLA.length), obj = tipo === 'peluche' ? peluche(e.id) : null;
+  if (obj) escena.add(obj); fisica.anadir(tipo, x, y, z, { id: e.id, obj, color });
 }
 function colocar() {
-  let i = 0;
+  let i = 0; const bolas = [];
   for (const p of fisica.premios) {
+    if (p.tipo === 'bola') { bolas.push(p); continue; }
     const t = p.cuerpo.translation(), q = p.cuerpo.rotation();
     if (p.obj) { p.obj.position.copy(t); p.obj.quaternion.copy(q); }
     else piedras.setMatrixAt(i++, m4.compose(v3.copy(t), q4.copy(q), uno));
   }
-  piedras.count = i; piedras.instanceMatrix.needsUpdate = true;
+  monton.colocar(bolas); piedras.count = i; piedras.instanceMatrix.needsUpdate = true;
   const g = fisica.garra;
   puente.position.z = g.z - .1; carro.position.x = g.x; carro.position.z = g.z;
   const p = g.cuerpo.translation(); cabeza.position.copy(p); cabeza.quaternion.copy(g.cuerpo.rotation());
@@ -202,16 +217,21 @@ function colocar() {
 }
 
 /* ---------- Fotos de cada premio para la colección ---------- */
-const fotos = {};
-function hacerFotos() {
+// Están guardadas en fotos/: así no hay que cargar los modelos para enseñarlos en el láser, la colección o la tiendecita.
+const fotos = Object.fromEntries([...CATALOGO, TESORO].map(p => [p.id, rutaFoto(p.id)]));
+/** Vuelve a hacer todas las fotos y las devuelve como { nombre: dataURL }. Solo la usa herramientas/fotos.mjs */
+async function hacerFotos() {
+  const hechas = {}; await Promise.all(CATALOGO.map(p => cargarModelo(p.id))); hacerFotosPremios(hechas); hacerFotosTienda(hechas); anchoAnt = 0; encuadrar(); return hechas;
+}
+function hacerFotosPremios(hechas) {
   const e = new THREE.Scene(); e.environment = entorno; e.environmentIntensity = .9;
   const l = new THREE.DirectionalLight('#fff', 2); l.position.set(1, 3, 3); e.add(l);
   const c = new THREE.PerspectiveCamera(26, 1, .1, 20);
   r.setPixelRatio(1); r.setSize(200, 200, false); r.setClearColor(0, 0);
-  for (const p of [...CATALOGO, TESORO]) if (disponible(p)) {
+  for (const p of [...CATALOGO, TESORO]) {
     const f = figuraQuieta(p.id, 1.75), pel = p.tipo === 'peluche'; f.rotation.y = pel ? -.3 : .75; e.add(f);
     c.position.set(0, pel ? .3 : .7, pel ? 3.3 : 3.5); c.lookAt(0, pel ? .06 : 0, 0);
-    r.clear(); r.render(e, c); fotos[p.id] = lienzo.toDataURL('image/png'); e.remove(f);
+    r.clear(); r.render(e, c); hechas[p.id] = lienzo.toDataURL('image/webp', .86); e.remove(f);
   }
 }
 
@@ -268,14 +288,19 @@ function mover(a, u, dt, desfile) {
   }
 }
 function presentar(p) { // { id, bola, nuevo, gana }, { conjunto } o { id, tesoro }
-  const ids = p.conjunto ? miembros(p.conjunto).filter(x => disponible(x)).map(x => x.id) : [p.id], n = ids.length, grupo = p.conjunto ?? POR_ID[p.id].grupo;
-  const figuras = p.conjunto ? ids.map((id, i) => sacar(id, i / n * Math.PI * 2, 1.36, Math.min(.62, 3.5 / n))) : [sacar(p.id, -.6, .92, POR_ID[p.id].modo === 'botar' && innerWidth > innerHeight && innerHeight < 520 ? .74 : 1)];
-  for (const f of figuras) f.ang0 = f.ang;
-  acto = { ...p, grupo, figuras, t: 0, abierto: false, brinco: -1, bolaObj: null };
+  const ids = p.conjunto ? miembros(p.conjunto).map(x => x.id) : [p.id], n = ids.length, grupo = p.conjunto ?? POR_ID[p.id].grupo;
+  const crear = () => p.conjunto ? ids.map((id, i) => sacar(id, i / n * Math.PI * 2, 1.36, Math.min(.62, 3.5 / n))) : [sacar(p.id, -.6, .92, POR_ID[p.id].modo === 'botar' && innerWidth > innerHeight && innerHeight < 520 ? .74 : 1)];
+  const este = acto = { ...p, grupo, figuras: [], lista: false, t: 0, abierto: false, brinco: -1, bolaObj: null };
   tarima.material.color.set(GRUPOS[grupo]?.suelo ?? TARIMA_TESORO); tarima.material.roughness = ['nadar', 'flotar'].includes(GRUPOS[grupo]?.modo) ? .12 : .8;
   if (p.tesoro) vestir(); // detrás del osito, la garra y las máquinas ya se vuelven de oro
-  if (p.bola != null) { acto.bolaObj = crearBola(p.id, p.bola); acto.bolaObj.scale.setScalar(.01); sala.add(acto.bolaObj); audio.suena.tembleque(); }
+  if (p.bola != null) { acto.bolaObj = crearBola(p.bola); acto.bolaObj.scale.setScalar(.01); sala.add(acto.bolaObj); audio.suena.tembleque(); }
   document.body.classList.add('enseña'); encuadrar();
+  // El modelo se prepara ahora, mientras la bola tiembla; hasta que no está listo no se abre
+  Promise.all(ids.map(cargarModelo)).then(() => {
+    if (acto !== este) return;
+    este.figuras = crear(); for (const f of este.figuras) { f.ang0 = f.ang; r.compile(f.base, camSala, sala); }
+    este.lista = true;
+  });
 }
 function destapar(a) {
   a.abierto = true; a.t0 = a.t; for (const f of a.figuras) f.base.visible = true;
@@ -302,13 +327,13 @@ function actuar(dt) {
     b.scale.setScalar(Math.max(.01, elastico(a.t / .7) * 2.4)); b.position.y = 1.15;
     const k = a.t > .7 ? Math.min(1, (a.t - .7) * 2) : 0; b.rotation.set(Math.sin(a.t * 31) * .1 * k, a.t * .8, Math.sin(a.t * 38) * .16 * k);
   }
-  if (!a.abierto && a.t > (b ? 1.5 : .1)) destapar(a);
+  if (!a.abierto && a.lista && a.t > (b ? 1.5 : .1)) destapar(a);
   if (a.abierto) {
     const u = a.t - a.t0;
     if (b) { // las dos mitades salen volando
-      const { arriba, abajo, figura } = b.userData; figura.visible = false; b.rotation.set(0, 0, 0);
+      const { arriba, abajo } = b.userData; b.rotation.set(0, 0, 0);
       arriba.position.set(-.5 * u, 1.9 * u - 1.1 * u * u, -.5 * u); arriba.rotation.z = u * 3;
-      abajo.position.set(.9 * u, -.1 + 1.2 * u - 1.6 * u * u, -.9 * u); abajo.rotation.z = -u * 3;
+      abajo.position.set(.9 * u, 1.2 * u - 1.6 * u * u, -.9 * u); abajo.rotation.z = -u * 3;
       b.scale.setScalar(2.4 * Math.max(.001, 1 - u * .75)); if (u > 1.3) { sala.remove(b); a.bolaObj = null; }
     }
     if (a.brinco >= 0 && (a.brinco += dt * 2) >= 1) a.brinco = -1;
@@ -346,7 +371,7 @@ function pulsar() {
 function recoger(p) {
   fisica.quitar(p);
   if (p.tipo === 'piedra') { guardado.piedras++; audio.suena.piedra(); guardar(); meterLuego.push('piedra'); return; }
-  escena.remove(p.obj); meterLuego.push(p.tipo); ganadas++;
+  if (p.obj) escena.remove(p.obj); meterLuego.push(p.tipo); ganadas++;
   dar(p.id, p.tipo === 'bola' ? p.color : null);
 }
 function dar(id, bola) {
@@ -365,7 +390,7 @@ function darTesoro() {
 }
 const meterLuego = [];
 function alCambiar(f) {
-  if (f === 'cerrar') audio.suena.cierra();
+  if (f === 'cerrar') { audio.suena.cierra(); if (jugada.elegido?.id) cargarModelo(jugada.elegido.id); } // se adelanta el modelo por si sale
   if (f === 'bajar') ganadas = 0;
   if (f === 'volver') { if (!ganadas) { audio.suena.casi(); audio.decir('¡Casi! Prueba otra vez'); } }
   if (f === 'mover') { pagada = false; while (meterLuego.length) meter(meterLuego.pop()); }
@@ -464,28 +489,28 @@ $('listaCol').onclick = e => {
 };
 
 /* La tiendecita enseña una foto real de cada cosa y la dice en voz alta */
-const fotosTienda = {};
+const fotosTienda = Object.fromEntries([...Object.keys(COSA), ...TIENDA[0].cosas.map(c => 'bolas-' + c.id)].map(id => [id, rutaFoto('tienda-' + id)]));
 const VOZ = { m: n => `Máquina color ${n.toLowerCase()}`, g: n => `Garra de ${n.toLowerCase()}`, l: n => `Láser ${n.toLowerCase()}` };
-function hacerFotosTienda() {
-  const foto = (e, c) => { r.clear(); r.render(e, c); return lienzo.toDataURL('image/png'); };
+function hacerFotosTienda(hechas) {
+  const foto = (e, c) => { r.clear(); r.render(e, c); return lienzo.toDataURL('image/webp', .86); };
   r.setPixelRatio(1); r.setSize(300, 300, false); colocar(); laser.visible = false;
   const fondo = escena.background; escena.background = null;
   const c = new THREE.PerspectiveCamera(30, 1, 2, 60); c.position.set(5.5, 11, 17.5); c.lookAt(0, 1.45, 0);
   const oculto = escena.children.filter(o => o.geometry?.type === 'CircleGeometry'); for (const o of oculto) o.visible = false;
-  for (const x of TIENDA[0].cosas) { vestir({ ...guardado.puesto, m: x.id }); fotosTienda[x.id] = foto(escena, c); }
+  for (const x of TIENDA[0].cosas) { vestir({ ...guardado.puesto, m: x.id }); hechas['tienda-' + x.id] = foto(escena, c); }
   // la máquina de bolas, con cada color
-  for (const x of TIENDA[0].cosas) { vestir({ ...guardado.puesto, m: x.id }); const volver = maquinita.posar(); fotosTienda['bolas-' + x.id] = foto(maquinita.escena, maquinita.camara); volver(); }
+  for (const x of TIENDA[0].cosas) { vestir({ ...guardado.puesto, m: x.id }); const volver = maquinita.posar(); hechas['tienda-bolas-' + x.id] = foto(maquinita.escena, maquinita.camara); volver(); }
   escena.background = fondo; for (const o of oculto) o.visible = true;
   const e = new THREE.Scene(); e.environment = entorno; const l = new THREE.DirectionalLight('#fff', 2.4); l.position.set(2, 4, 5); e.add(l);
   const g = new THREE.Group(); g.add(cabeza.clone(), ...dedos.map(d => d[0].clone())); e.add(g); const p = cabeza.position;
   c.fov = 24; c.updateProjectionMatrix(); c.position.set(p.x + .8, p.y + 1.1, p.z + 6); c.lookAt(p.x, p.y - .28, p.z);
-  for (const x of TIENDA[1].cosas) { vestir({ ...guardado.puesto, g: x.id }); fotosTienda[x.id] = foto(e, c); }
+  for (const x of TIENDA[1].cosas) { vestir({ ...guardado.puesto, g: x.id }); hechas['tienda-' + x.id] = foto(e, c); }
   // el láser: la garra apuntando a un peluche
   const o = peluche('oso'); o.position.set(p.x, p.y - 2.75, p.z); e.add(o);
   const rayoF = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, 1.75, 12), matLaser), haloF = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, 1.75, 16), matHalo); for (const m of [rayoF, haloF]) { m.position.set(p.x, p.y - 1.1, p.z); e.add(m); }
   const d = new THREE.Mesh(new THREE.TorusGeometry(.42, .07, 12, 40).rotateX(Math.PI / 2), matAro); d.position.set(p.x, p.y - 1.98, p.z); e.add(d);
   c.fov = 34; c.updateProjectionMatrix(); c.position.set(p.x + .8, p.y + .9, p.z + 7.2); c.lookAt(p.x, p.y - 1.45, p.z);
-  for (const x of TIENDA[2].cosas) { vestir({ ...guardado.puesto, l: x.id }); fotosTienda[x.id] = foto(e, c); }
+  for (const x of TIENDA[2].cosas) { vestir({ ...guardado.puesto, l: x.id }); hechas['tienda-' + x.id] = foto(e, c); }
   vestir();
 }
 const precio = p => `<span class="precio">${PIEDRA}${p}</span><span class="hucha"><i style="width:${Math.min(100, guardado.piedras / p * 100)}%"></i></span>`;
@@ -493,7 +518,7 @@ const ESTRELLA = document.querySelector('#abreColeccion svg').outerHTML;
 const progresoTesoro = () => `<span class="precio">${ESTRELLA}${conseguidos()}/${CATALOGO.length}</span><span class="hucha"><i style="width:${conseguidos() / CATALOGO.length * 100}%"></i></span>`;
 const REGALO = document.querySelector('#sorpresa .caja').outerHTML;
 function abrirTienda() {
-  const faltan = CATALOGO.filter(p => disponible(p) && !guardado.col[p.id]);
+  const faltan = CATALOGO.filter(p => !guardado.col[p.id]);
   $('oferta').hidden = true;
   $('listaTienda').innerHTML = TIENDA.map(t => `<h3>${t.titulo}</h3><div class="rejilla">${t.cosas.map(c => { const mio = guardado.tiene.includes(c.id), puesto = guardado.puesto[c.id[0]] === c.id;
     return `<button data-c="${c.id}" class="${puesto ? 'puesto' : c.premio && !mio ? 'cerrado' : ''}" aria-pressed="${puesto}"><img alt="" src="${fotosTienda[c.id]}">${c.n}${puesto ? '<b class="visto" aria-label="Puesto">' + VISTO + '</b>' : mio ? '' : c.premio ? progresoTesoro() : precio(c.p)}</button>`; }).join('')}</div>`).join('');
@@ -517,7 +542,7 @@ $('listaTienda').onclick = e => {
   ofrecer({ foto: `<img alt="" src="${fotosTienda[id]}">`, nombre: voz, voz, cuesta: c.p, comprar() { guardado.piedras -= c.p; guardado.tiene.push(id); poner(); } });
 };
 $('sorpresa').onclick = () => { if (!acto) ofrecer({ foto: REGALO, nombre: 'Un regalo nuevo', voz: 'Un regalo sorpresa', cuesta: PRECIO_SORPRESA, comprar() {
-  const e = azar(CATALOGO.filter(p => disponible(p) && !guardado.col[p.id])); if (!e) return;
+  const e = azar(CATALOGO.filter(p => !guardado.col[p.id])); if (!e) return;
   guardado.piedras -= PRECIO_SORPRESA; dar(e.id, e.tipo === 'bola' ? 0 : null); $('tienda').close(); presentar(cola.shift());
 } }); };
 
@@ -530,10 +555,10 @@ function elegirBola(ids, dentro = []) {
 function montarMaquinita() {
   maquinita = crearMaquinita({
     entorno, dibujo, mat: { pintura, pinturaOscura, crema, cromo }, piedra: geometriaPiedra(), precio: PRECIO_BOLA, suena: audio.suena,
-    elegir: elegirBola, ids: () => CATALOGO.filter(disponible).map(p => p.id),
+    elegir: elegirBola, ids: () => CATALOGO.map(p => p.id),
     hayPiedras: () => guardado.piedras >= PRECIO_BOLA,
     alFaltar() { audio.suena.casi(); audio.decir(`Te faltan ${PRECIO_BOLA - guardado.piedras} piedrecitas. Juega con la garra para ganar más`); },
-    alSoltar(id, color) { guardado.piedras -= PRECIO_BOLA; dar(id, color); }, // se cobra y se guarda a la vez: si se cierra el juego, no se pierde nada
+    alSoltar(id, color) { cargarModelo(id); guardado.piedras -= PRECIO_BOLA; dar(id, color); }, // se cobra y se guarda a la vez: si se cierra el juego, no se pierde nada
     alCoger() { if (cola.length) presentar(cola.shift()); },
   });
 }
@@ -560,7 +585,7 @@ $('sonido').onclick = () => { guardado.sonido = !guardado.sonido; audio.desperta
 let anchoAnt = 0, altoAnt = 0;
 function encuadrar() {
   const a = $('escena').clientWidth, h = $('escena').clientHeight; if (!a || !h) return;
-  if (a !== anchoAnt || h !== altoAnt) { r.setPixelRatio(nitidez); r.setSize(a, h, false); anchoAnt = a; altoAnt = h; }
+  if (a !== anchoAnt || h !== altoAnt) { r.setPixelRatio(nitidez()); r.setSize(a, h, false); anchoAnt = a; altoAnt = h; }
   maquinita?.encuadrar(a, h);
   // Vista inclinada y pegada a los premios: entran el suelo de la urna y la garra, nada más
   const dir = new THREE.Vector3(0, 1.12, 1).normalize(), der = new THREE.Vector3(1, 0, 0), alto = new THREE.Vector3().crossVectors(dir, der);
@@ -581,14 +606,16 @@ new ResizeObserver(encuadrar).observe($('escena'));
 let mando;
 
 /* ---------- Bucle ---------- */
+let dtMando = 0, turno = false;
 let antes = 0, lentos = 0, cuadros = 0, vivo = true;
 function pintar(dt) {
   if (acto) { actuar(dt); r.clear(); r.render(sala, camSala); return; }
   if (enMaquinita) { maquinita.avanzar(dt); pintarGirar(); r.clear(); r.render(maquinita.escena, maquinita.camara); return; }
   avanzar(dt); colocar();
   const libre = jugada.fase === 'mover' && monedaT < 0;
-  mando.pintar(dt, { palanca: rumbo(), hundido, moneda: !pagada, luzBoton: libre, luzPalanca: libre && pagada && !rumbo().x && !rumbo().y, prisa: pagada && quedan <= 5 });
-  const t = performance.now() / 1000; bombillas.forEach((b, i) => b.material.emissiveIntensity = calma ? 1 : (Math.floor(t * 2) + (i >> 1)) % 2 ? 1.5 : .25);
+  // Los mandos solo parpadean si nadie los toca: basta con dibujarlos en fotogramas alternos
+  dtMando += dt; turno = !turno; if (turno || dedo !== null || hundido) { const d = dtMando; dtMando = 0; mando.pintar(d, { palanca: rumbo(), hundido, moneda: !pagada, luzBoton: libre, luzPalanca: libre && pagada && !rumbo().x && !rumbo().y, prisa: pagada && quedan <= 5 }); }
+  const t = performance.now() / 1000; bombillas.forEach((m, i) => m.emissiveIntensity = calma ? 1 : (Math.floor(t * 2) + i) % 2 ? 1.5 : .25);
   r.clear(); r.render(escena, camara);
 }
 function bucle(ahora) {
@@ -596,32 +623,39 @@ function bucle(ahora) {
   const ms = ahora - antes; antes = ahora; if (document.querySelector('dialog[open]')) return;
   pintar(Math.min(.1, ms / 1000));
   // Si el móvil va justo, baja un poco la calidad
-  if (ms < 200 && ++cuadros) { if (ms > 27) lentos++; if (cuadros >= 90) { if (lentos > 50) bajarCalidad(); cuadros = lentos = 0; } }
+  if (ms < 200 && ++cuadros) { if (ms > 27) lentos++; if (cuadros >= 45) { if (lentos > 25) bajarCalidad(); cuadros = lentos = 0; } }
 }
 function bajarCalidad() {
-  if (nitidez > 1.3) nitidez = 1.25; else if (capasDePelo.n > 3) { capasDePelo.n = 3; escena.traverse(o => { if (o.userData.pelo) o.count = 3; }); } else if (nitidez > 1) nitidez = 1; else return;
-  anchoAnt = 0; encuadrar();
+  if (nivel >= NIVELES.length - 1) return;
+  nivel++; aplicarNivel(); try { localStorage.setItem(CLAVE_NIVEL, JSON.stringify({ nivel, cuando: Date.now() })); } catch {}
+}
+// Descarga los modelos sin prisa para poder jugar luego sin conexión; los guarda sw.js. En la app ya vienen dentro
+async function guardarModelos() {
+  if (window.Garra || !navigator.serviceWorker?.controller) return;
+  for (const p of CATALOGO) { if (p.tipo === 'bola' && !await caches.match(rutaModelo(p.id))) await fetch(rutaModelo(p.id)).then(x => x.blob()).catch(() => {}); }
 }
 
 async function empezar() {
   const barra = $('barra').firstElementChild;
-  const [f] = await Promise.all([crearFisica(), cargarModelos(k => barra.style.width = 5 + k * 75 + '%'), document.fonts?.load('900 100px Grandstander', 'La garra').catch(() => {})]);
+  const [f] = await Promise.all([crearFisica(), document.fonts?.load('900 100px Grandstander', 'La garra').catch(() => {})]);
   fisica = f; jugada = new Jugada(f);
-  mando = crearMando($('lienzoMando'), $('palanca'), $('gordo')); maquina(); dibujarGarra(); montarMaquinita(); vestir();
+  mando = crearMando($('lienzoMando'), $('palanca'), $('gordo')); maquina(); dibujarGarra(); fundirFijas(); barra.style.width = '30%'; montarMaquinita(); vestir();
   piedras = new THREE.InstancedMesh(geometriaPiedra(), new THREE.MeshPhysicalMaterial({ roughness: .12, clearcoat: 1, clearcoatRoughness: .05 }), N_PIEDRAS + 8);
   for (let i = 0; i < N_PIEDRAS + 8; i++) piedras.setColorAt(i, new THREE.Color(COLORES_PIEDRA[i % 6])); piedras.castShadow = piedras.receiveShadow = true; piedras.frustumCulled = false; escena.add(piedras);
   const g = fisica.garra; g.y = 9; g.x = -8; // la garra se aparta mientras se llena la máquina
   const lista = [...Array(N_BOLAS).fill('bola'), ...Array(N_PELUCHES).fill('peluche'), ...Array(N_PIEDRAS).fill('piedra')].sort(() => Math.random() - .5);
-  for (let i = 0; i < lista.length; i++) { meter(lista[i], 2.2 + Math.random() * 2); for (let k = 0; k < 14; k++) jugada.paso(); if (i % 8 === 0) { barra.style.width = 80 + i / lista.length * 18 + '%'; await new Promise(s => setTimeout(s)); } }
+  for (let i = 0; i < lista.length; i++) { meter(lista[i], 2.2 + Math.random() * 2); for (let k = 0; k < 14; k++) jugada.paso(); if (i % 8 === 0) { barra.style.width = 35 + i / lista.length * 60 + '%'; await new Promise(s => setTimeout(s)); } }
   for (let k = 0; k < 200; k++) jugada.paso();
   g.x = CENTRO.x; g.z = CENTRO.z; for (let k = 0; k < 60; k++) jugada.paso();
   while (g.y > ARRIBA) fisica.paso(0, 0, -5);
   g.y = ARRIBA; for (let k = 0; k < 120; k++) jugada.paso();
   for (const p of [...fisica.premios]) if (p.cuerpo.translation().y < -.3) { p.cuerpo.setTranslation({ x: 1, y: 3, z: 0 }, true); p.cuerpo.setLinvel({ x: 0, y: 0, z: 0 }, true); }
-  hacerFotos(); await maquinita.ponerRotulo(['tiranosaurio', 'unicornio', 'cocherojo', 'delfin', 'astropanda', 'panda'].map(id => fotos[id]).filter(Boolean)); hacerFotosTienda(); darTesoro(); anchoAnt = 0; encuadrar(); pintarContadores(); pintarSonido(); pintarBoton();
+  maquinita.ponerRotulo(['tiranosaurio', 'unicornio', 'cocherojo', 'delfin', 'astropanda', 'panda'].map(id => fotos[id]).filter(Boolean)); darTesoro(); aplicarNivel(); pintarContadores(); pintarSonido(); pintarBoton();
   $('carga').remove(); $('arriba').hidden = false; pintar(0); requestAnimationFrame(t => { antes = t; bucle(t); });
 }
 await empezar();
+precargarFotos();
+setTimeout(guardarModelos, 8000);
 console.info('JUEGO LISTO');
 // Botón «atrás» de Android: cierra lo que haya abierto; devuelve false si ya no queda nada
 window.garraAtras = () => {
@@ -632,4 +666,4 @@ window.garraAtras = () => {
   return false;
 };
 // Para probar el juego desde la consola del navegador
-window.garra = { get maquinita() { return maquinita; }, entrarMaquinita, cola, cabeza, dedos, entorno, THREE, get fisica() { return fisica; }, get jugada() { return jugada; }, get acto() { return acto; }, pintar, presentar, dar, terminar, pulsar, apretadas, guardado, set palanca(p) { palanca = p; }, get quedan() { return quedan; }, r, parar() { vivo = false; }, pagar() { pagada = true; pintarBoton(); } };
+window.garra = { hacerFotos, get maquinita() { return maquinita; }, entrarMaquinita, cola, cabeza, dedos, entorno, THREE, get fisica() { return fisica; }, get jugada() { return jugada; }, get acto() { return acto; }, pintar, presentar, dar, terminar, pulsar, apretadas, guardado, set palanca(p) { palanca = p; }, get quedan() { return quedan; }, r, parar() { vivo = false; }, pagar() { pagada = true; pintarBoton(); } };
