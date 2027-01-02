@@ -73,7 +73,7 @@ function cuerpo(c, { tripa = c, manos = c, pies = c, morro = tripa, nariz = NEGR
   ];
   if (morro) p.push(pieza(0, .12, .25, .135, .1, .1, morro, .5));
   if (nariz) p.push(pieza(0, .16, .345, .04, .03, .025, nariz, 0));
-  if (ojos) p.push(...dos(s => pieza(s * .14, .235, .29, .042, .05, .035, NEGRO, 0)), ...dos(s => pieza(s * .14 + .012, .254, .32, .012, .012, .01, '#ffffff', 0)));
+  if (ojos) p.push(...dos(s => pieza(s * .14, .235, .298, .042, .05, .038, NEGRO, 0)), ...dos(s => pieza(s * .14 + .012, .254, .331, .012, .012, .01, '#ffffff', 0)));
   if (mejillas) p.push(...dos(s => pieza(s * .215, .14, .225, .05, .035, .03, mejillas, .25)));
   return p;
 }
@@ -124,29 +124,25 @@ const PELUCHES = {
     ...[0, 1, 2, 3, 4].map(i => pieza(0, .13 - i * .065, .33 + Math.sin(i / 4 * 2.2) * .09, .075 - i * .006, .07, .075 - i * .006, '#8fb6d8', .5))],
 };
 
-// Material de pelito: varias capas de la misma figura, cada una un poco más hinchada y con más huecos
+// El pelito: varias capas de la misma figura, cada una un poco más hinchada y con más huecos.
+// Es el único material que descarta puntos. Los ojos, la nariz y lo demás sin pelo van aparte, con un material corriente:
+// cuando compartían este, en el Galaxy S25 no se veían.
 function materialPelo() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 });
   m.onBeforeCompile = s => {
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float pelo;\n#ifdef USE_INSTANCING\nattribute float capa;\n#endif\nvarying float vPelo;varying float vCapa;varying vec3 vP;')
+      .replace('#include <common>', '#include <common>\nattribute float pelo;attribute float capa;varying float vCapa;varying vec3 vP;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-        vCapa=capa;
-        #else
-        vCapa=0.;
-        #endif
-        vPelo=pelo;vP=position;
-        transformed+=normalize(normal)*pelo*vCapa*.045;transformed.y-=pelo*vCapa*vCapa*.012;`);
+        vCapa=capa;vP=position;
+        transformed+=normalize(normal)*pelo*capa*.045;transformed.y-=pelo*capa*capa*.012;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying float vPelo;varying float vCapa;varying vec3 vP;
+        varying float vCapa;varying vec3 vP;
         float azar(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 q=vP*34.;float h=azar(floor(q));
-        if(vCapa>0.){if(vPelo<.01||h<vCapa*.85||length(fract(q)-.5)>.78-.45*vCapa)discard;}
-        if(vPelo>.01)diffuseColor.rgb*=mix(.7,1.12,vCapa)*(.9+.2*h);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif(vPelo<.01)roughnessFactor=.18;');
+        if(h<vCapa*.85||length(fract(q)-.5)>.78-.45*vCapa)discard;
+        diffuseColor.rgb*=mix(.7,1.12,vCapa)*(.9+.2*h);`);
   };
   return m;
 }
@@ -155,7 +151,7 @@ function materialPelo() {
 const FINO = { lados: [14, 10], capas: 7 }, LIGERO = { lados: [10, 7], capas: 4 };
 export const capasDePelo = { n: LIGERO.capas }; // capas de los ligeros: baja si el móvil va justo
 const oro = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .6, roughness: .24, emissive: '#5a3400' }); // el tesoro no lleva pelito: brilla
-const pelo = materialPelo(), geometrias = {};
+const pelo = materialPelo(), fondo = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), liso = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .18 }), geometrias = {};
 // Versión dorada de cualquier material: cada color pasa a un tono de oro más claro o más oscuro, así se siguen viendo la cara y los detalles
 const dorados = new Map();
 function dorar(mat) {
@@ -173,19 +169,21 @@ function dorar(mat) {
   }
   return dorados.get(mat);
 }
+/** Geometrías de un peluche: `liso` = ojos, nariz, sombreros…; `fondo` = la figura bajo el pelo, más oscura; `pelito` = lo que se repite en cada capa */
 function geometriasPeluche(id, fino) {
   return geometrias[id + fino] ??= (() => {
     const { lados, capas } = fino ? FINO : LIGERO; finura = lados;
-    const base = mergeGeometries(PELUCHES[id]()); base.computeBoundingSphere();
-    const pelito = base.clone(); pelito.setAttribute('capa', new THREE.InstancedBufferAttribute(Float32Array.from({ length: capas }, (_, i) => (i + 1) / capas), 1));
-    return { base, pelito, capas };
+    const piezas = PELUCHES[id](), conPelo = g => g.attributes.pelo.array[0] > 0, liso = mergeGeometries(piezas.filter(g => !conPelo(g))), fondo = mergeGeometries(piezas.filter(conPelo));
+    const pelito = fondo.clone(); pelito.setAttribute('capa', new THREE.InstancedBufferAttribute(Float32Array.from({ length: capas }, (_, i) => (i + 1) / capas), 1));
+    if (id !== TESORO.id) { const c = fondo.attributes.color.array; for (let i = 0; i < c.length; i++) c[i] *= .7; }
+    return { liso, fondo, pelito, capas };
   })();
 }
 function crearPeluche(id, fino = false, dorado = false) {
-  const g = geometriasPeluche(id, fino), o = new THREE.Group(), mat = id === TESORO.id ? oro : dorado ? dorar(pelo) : pelo, base = new THREE.Mesh(g.base, mat);
-  base.castShadow = base.receiveShadow = true; o.add(base);
-  if (id === TESORO.id) return o;
-  const f = new THREE.InstancedMesh(g.pelito, mat, g.capas), I = new THREE.Matrix4();
+  const g = geometriasPeluche(id, fino), o = new THREE.Group(), esTesoro = id === TESORO.id, mat = m => esTesoro ? oro : dorado ? dorar(m) : m;
+  for (const m of [new THREE.Mesh(g.liso, mat(liso)), new THREE.Mesh(g.fondo, mat(fondo))]) { m.castShadow = m.receiveShadow = true; o.add(m); }
+  if (esTesoro) return o;
+  const f = new THREE.InstancedMesh(g.pelito, mat(pelo), g.capas), I = new THREE.Matrix4();
   for (let i = 0; i < g.capas; i++) f.setMatrixAt(i, I);
   if (!fino) { f.count = capasDePelo.n; f.userData.pelo = true; }
   f.receiveShadow = true; f.frustumCulled = false; o.add(f);
