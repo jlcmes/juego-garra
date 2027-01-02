@@ -1,6 +1,6 @@
 # La garra de los regalos
 
-Juego 3D de máquina de gancho para peques. Se mueve la garra con una palanca, un láser marca dónde va a caer y salen bolas con animales, dinosaurios, coches, peces, barcos y astronautas, además de peluches. Hay 49 regalos en nueve colecciones. Con las piedrecitas que se ganan se gira la maneta de la misma máquina y cae una de las bolas de dentro. Al completar todas las colecciones se consigue el osito de oro, y la garra y la máquina se vuelven doradas.
+Juego 3D de máquina de gancho para peques. Se mueve la garra con una palanca, un láser marca dónde va a caer y salen bolas con animales, dinosaurios, coches, peces, barcos y astronautas, además de peluches. Hay 49 regalos en nueve colecciones. Con las piedrecitas que se ganan se gira la rueda de la misma máquina y cae una de las bolas de dentro. Al completar todas las colecciones se consigue el osito de oro, y la garra y la máquina se vuelven doradas.
 
 **Jugar:** https://jlcmes.github.io/juego-garra/
 
@@ -13,7 +13,7 @@ Juego 3D de máquina de gancho para peques. Se mueve la garra con una palanca, u
 | `herramientas/` | `fotos.mjs`, que hace las fotos de los regalos y de la tiendecita |
 | `play/` | Textos, icono, capturas y pasos para Google Play |
 
-Dentro de `docs/`: `fisica.js` (garra y choques), `premios.js` (catálogo y peluches), `juego.js` (partida, colección y tiendecita), `habitacion.js` (la habitación de los regalos), `encuadre.js` (ajusta la cámara a la pantalla), `maneta.js` (la maneta y la puertecita de las bolas), `mando.js` (palanca y botón) y `sonido.js` (música, efectos y voz). No hay que compilar nada: se edita y se sube.
+Dentro de `docs/`: `fisica.js` (garra y choques), `premios.js` (catálogo y peluches), `juego.js` (partida, colección y tiendecita), `habitacion.js` (la habitación de los regalos), `encuadre.js` (ajusta la cámara a la pantalla), `maneta.js` (el frontal de la máquina: cajetín, rueda y botón de sacar), `boton.js` (el botón con luz que usan el frontal y la consola), `mando.js` (la consola: palanca y botón de la garra) y `sonido.js` (música, efectos y voz). No hay que compilar nada: se edita y se sube.
 
 ## Probar en el ordenador
 

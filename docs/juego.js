@@ -6,7 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { crearFisica, Jugada, DT, W, D, HUECO, RIEL, DEDO, ARRIBA, CENTRO } from './fisica.js';
 import { CATALOGO, GRUPOS, TESORO, TARIMA_TESORO, POR_ID, cargarModelo, rutaModelo, rutaFoto, precargarFotos, crearBola, crearMonton, figuraQuieta, figuraViva, peluche, geometriaPiedra, COLORES_BOLA, COLORES_PIEDRA, capasDePelo } from './premios.js';
 import { crearMando } from './mando.js';
-import { crearManeta, ZONA_MANETA } from './maneta.js';
+import { crearManeta } from './maneta.js';
 import { crearHabitacion } from './habitacion.js';
 import { ajustar } from './encuadre.js';
 import * as audio from './sonido.js';
@@ -84,7 +84,7 @@ function caja(ancho, alto, fondo, x, y, z, mat, radio = .1) {
 function fundirFijas() { for (const [mat, l] of fijas) { const m = new THREE.Mesh(mergeGeometries(l), mat); m.receiveShadow = true; escena.add(m); } fijas.clear(); }
 function dibujo(an, al, f) { const c = document.createElement('canvas'); c.width = an; c.height = al; f(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
 
-let maneta = null, enBolas = false; // la maneta de las bolas y si se está jugando con ella
+let maneta = null; // el frontal: cajetín, rueda y botón de sacar
 let habitacion = null, enHabitacion = false;
 const bombillas = []; // dos materiales: se encienden por turnos
 function maquina() {
@@ -364,16 +364,18 @@ let pagada = false, hayLaser = null, ganadas = 0, monedaT = -1;
 const moneda = new THREE.Mesh(new THREE.CylinderGeometry(.26, .26, .05, 40).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffc02a', metalness: 1, roughness: .22 })); moneda.visible = false; escena.add(moneda);
 const apretadas = new Map(), FLECHAS = { ArrowUp: 'n', ArrowDown: 's', ArrowLeft: 'o', ArrowRight: 'e', w: 'n', s: 's', a: 'o', d: 'e' };
 const hay = d => [...apretadas.values()].includes(d);
-// A qué se está jugando: 'elegir' entre moneda y piedrecitas, 'garra' o 'bolas'. De esto dependen los mandos y la cámara
-const modo = () => enBolas ? 'bolas' : pagada || monedaT >= 0 || jugada.fase !== 'mover' ? 'garra' : 'elegir';
-function pintarBoton() {
-  const m = modo(); $('gordo').setAttribute('aria-label', { elegir: 'Echar moneda y jugar con la garra', garra: 'Bajar la garra', bolas: 'Girar la maneta' }[m]);
-  $('palanca').setAttribute('aria-label', { elegir: `Sacar una bola por ${PRECIO_BOLA} piedrecitas`, garra: 'Palanca: arrastra para mover la garra, o usa las flechas del teclado', bolas: 'Volver a la garra' }[m]);
+// 'garra' desde que se echa la moneda hasta que la garra vuelve; 'libre' si se puede elegir entre la garra y la rueda
+const modo = () => pagada || monedaT >= 0 || jugada.fase !== 'mover' ? 'garra' : 'libre';
+// Qué sirve ahora mismo; lo demás se ve apagado
+function usables() {
+  const libre = modo() === 'libre', apuntar = pagada && jugada.fase === 'mover';
+  return { palanca: apuntar, garra: apuntar || (libre && maneta.quieta), rueda: libre && (maneta.fase !== 'girar' || guardado.piedras >= PRECIO_BOLA) };
 }
+function pintarBoton() { $('gordo').setAttribute('aria-label', modo() === 'garra' ? 'Bajar la garra' : 'Echar moneda y jugar con la garra'); }
+// El botón de la garra: echa la moneda y luego la baja
 function pulsar() {
-  audio.despertar(); if (acto) return terminar(); if (enHabitacion) return; if (enBolas) return maneta.accionar();
-  if (jugada.fase !== 'mover' || monedaT >= 0) return;
-  if (!pagada) { monedaT = 0; moneda.visible = true; audio.suena.moneda(); return; }
+  audio.despertar(); if (acto) return terminar(); if (enHabitacion || !usables().garra) return;
+  if (!pagada) { monedaT = 0; moneda.visible = true; audio.suena.moneda(); pintarBoton(); return; }
   audio.suena.boton(); jugada.bajar(); pintarBoton();
 }
 function recoger(p) {
@@ -461,31 +463,28 @@ function moverPalanca(e) {
   const c = zona.getBoundingClientRect(), R = c.width * .34; let x = (e.clientX - c.left - c.width / 2) / R, y = (e.clientY - c.top - c.height / 2) / R;
   const n = Math.hypot(x, y); if (n > 1) { x /= n; y /= n; } palanca = n < .16 ? { x: 0, y: 0 } : { x, y };
 }
-zona.addEventListener('pointerdown', e => { e.preventDefault(); audio.despertar(); if (dedo !== null) return; if (modo() !== 'garra') { hundidoIzq = true; return; } dedo = e.pointerId; zona.setPointerCapture(dedo); moverPalanca(e); });
-// Cuando no hay palanca, en su sitio hay un botón
-let hundidoIzq = false; for (const n of ['pointerup', 'pointercancel', 'pointerleave']) zona.addEventListener(n, () => hundidoIzq = false);
-function pulsarIzquierdo() { audio.despertar(); if (acto || enHabitacion) return; if (enBolas) salirDeBolas(); else irABolas(); }
-zona.addEventListener('click', pulsarIzquierdo);
+zona.addEventListener('pointerdown', e => { e.preventDefault(); audio.despertar(); if (dedo !== null) return; if (!usables().palanca) return; dedo = e.pointerId; zona.setPointerCapture(dedo); moverPalanca(e); });
 zona.addEventListener('pointermove', e => { if (e.pointerId === dedo) moverPalanca(e); });
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) zona.addEventListener(n, e => { if (e.pointerId === dedo) { dedo = null; palanca = { x: 0, y: 0 }; } });
 for (const z of [zona, $('gordo')]) z.addEventListener('contextmenu', e => e.preventDefault());
 let hundido = false;
-$('gordo').addEventListener('pointerdown', () => hundido = true); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) $('gordo').addEventListener(n, () => hundido = false);
+$('gordo').addEventListener('pointerdown', () => hundido = usables().garra); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) $('gordo').addEventListener(n, () => hundido = false);
 const rumbo = () => { const x = hay('e') - hay('o'), y = hay('s') - hay('n'); return x || y ? { x, y } : palanca; };
 $('gordo').addEventListener('click', pulsar);
 addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]')) return;
   const d = FLECHAS[e.key]; if (d) { e.preventDefault(); apretadas.set(e.key, d); }
   if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && (document.activeElement === document.body || document.activeElement === $('gordo') || acto)) { e.preventDefault(); jugada && pulsar(); }
+  if (e.key === 'b' && !e.repeat && jugada && !acto && !enHabitacion && modo() === 'libre') maneta.accionar(); // la B saca una bola, y otra vez la coge
 });
 addEventListener('keyup', e => apretadas.delete(e.key)); addEventListener('blur', () => apretadas.clear());
-// El dedo gira la maneta directamente sobre el lienzo; si aún no se está con las bolas, tocarla lleva hasta ella
+// La rueda se gira con el dedo directamente sobre el lienzo, y ahí mismo se tocan el botón de sacar y la bola
 let dedoBolas = null;
 const vista = () => ({ camara, ancho: lienzo.clientWidth, alto: lienzo.clientHeight });
 const enLienzo = (e, f) => { const c = lienzo.getBoundingClientRect(); f(e.clientX - c.left, e.clientY - c.top); };
 lienzo.addEventListener('pointerdown', e => {
   if (acto || enHabitacion || dedoBolas !== null) return;
-  if (!enBolas) { enLienzo(e, (x, y) => { if (maneta.encima(x, y, vista())) irABolas(); }); return; }
+  if (modo() !== 'libre') return;
   dedoBolas = e.pointerId; lienzo.setPointerCapture(dedoBolas); enLienzo(e, (x, y) => maneta.tocar(x, y, vista()));
 });
 lienzo.addEventListener('pointermove', e => { if (e.pointerId === dedoBolas) enLienzo(e, (x, y) => maneta.arrastrar(x, y, vista())); });
@@ -603,13 +602,6 @@ function montarManeta() {
     alCoger() { meter('bola'); if (cola.length) presentar(cola.shift()); },
   });
 }
-function irABolas() {
-  if (modo() !== 'elegir') return;
-  if (guardado.piedras < PRECIO_BOLA) { audio.suena.casi(); return audio.decir(faltanPiedras()); }
-  enBolas = true; audio.suena.boton(); audio.decir('Gira la maneta y saca una bola'); pintarBoton();
-}
-function salirDeBolas() { if (maneta.fase !== 'girar') return; enBolas = false; audio.suena.boton(); pintarBoton(); }
-
 $('ofertaSi').onclick = () => alComprar?.(); $('ofertaNo').onclick = () => { $('oferta').hidden = true; audio.suena.boton(); };
 $('abreColeccion').onclick = () => { audio.despertar(); abrirColeccion(); };
 $('abreTienda').onclick = () => { audio.despertar(); abrirTienda(); };
@@ -627,39 +619,21 @@ function encuadrar() {
   encuadrarMaquina(a, h);
   camSala.aspect = a / h; const tumbado = a > h && h < 520, ds = tumbado ? 6.7 : Math.max(9, 7.4 / Math.min(1, a / h * 1.05)); camSala.position.set(0, (tumbado ? .9 : .8) + ds * .24, ds); camSala.lookAt(0, tumbado ? .84 : .85, 0); camSala.updateProjectionMatrix();
 }
-/* Tres posturas de la cámara, una por modo: la máquina entera, desde arriba para apuntar con la garra, y cerca de la maneta */
-const posturas = {}; let posturaHecha = '';
+// La cámara no se mueve nunca: un solo ángulo en el que se ve dónde cae la garra y se llega bien al cajetín, la rueda y el botón
 function encuadrarMaquina(a, h) {
-  const margen = Math.min(.24, 66 / h * 2), vertical = h > a; camara.aspect = a / h; // de margen, el hueco de los botones de arriba
-  const guardarPostura = (m, dir, puntos, x = 0) => { ajustar(camara, new THREE.Vector3(...dir), puntos, margen, 6, 50, x); posturas[m] = { p: camara.position.clone(), q: camara.quaternion.clone() }; };
-  const urna = [[-3.3, .1, 2.5], [3.3, .1, 2.5], [-3.1, 0, -2.3], [3.1, 0, -2.3]], z = ZONA_MANETA;
-  guardarPostura('garra', [0, 1.12, 1], [...urna, [0, 4.1, -1.5]]);
-  guardarPostura('elegir', vertical ? [0, .62, 1] : [0, .9, 1], [...urna, [0, -2.6, 3], [0, 4.1, -1.5]]);
-  guardarPostura('bolas', [0, .3, 1], [[z.x0, z.y0, 3], [z.x1, z.y0, 3], [z.x0, z.y1, 2.5], [z.x1, z.y1, 2.5]], (z.x0 + z.x1) / 2);
-  posturaHecha = ''; moverCamara(0);
-}
-let viaje = 1, deP = null, deQ = null;
-function moverCamara(dt) {
-  const m = jugada ? modo() : 'elegir', a = posturas[m]; if (!a) return;
-  if (!posturaHecha || calma && m !== posturaHecha) { camara.position.copy(a.p); camara.quaternion.copy(a.q); viaje = 1; }
-  else if (m !== posturaHecha) { deP = camara.position.clone(); deQ = camara.quaternion.clone(); viaje = 0; pintarBoton(); }
-  posturaHecha = m;
-  if (viaje < 1) { viaje = Math.min(1, viaje + dt / .7); const k = viaje * viaje * (3 - 2 * viaje); camara.position.lerpVectors(deP, a.p, k); camara.quaternion.slerpQuaternions(deQ, a.q, k); }
-  camara.updateMatrixWorld();
+  const margen = Math.min(.24, 66 / h * 2); camara.aspect = a / h; // de margen, el hueco de los botones de arriba
+  ajustar(camara, new THREE.Vector3(0, h > a ? .74 : .8, 1), [[-3.3, .1, 2.5], [3.3, .1, 2.5], [-3.3, -2.6, 3], [3.3, -2.6, 3], [0, 4.1, -1.5]], margen);
 }
 new ResizeObserver(encuadrar).observe($('escena'));
 let mando;
 
-// Qué se ve en la consola en cada momento. Parpadea lo que toca pulsar
+// Qué se ve en la consola. Lo que no se puede usar está apagado y parpadea lo que toca pulsar
 function estadoMandos() {
-  const m = modo(), rico = guardado.piedras >= PRECIO_BOLA;
-  if (m === 'elegir') return { derecho: { dibujo: 'moneda', color: 'amarillo', luz: true, hundido }, izquierdo: { dibujo: 'bolas', color: rico ? 'azul' : 'gris', luz: rico, hundido: hundidoIzq } };
-  if (m === 'bolas') {
-    const f = maneta.fase, puede = f === 'coger' || (f === 'girar' && rico);
-    return { derecho: { dibujo: f === 'coger' ? 'coger' : 'girar', color: puede ? 'verde' : 'gris', luz: puede, hundido }, izquierdo: { dibujo: 'volver', color: 'crema', luz: false, hundido: hundidoIzq } };
-  }
-  const libre = pagada && jugada.fase === 'mover', d = rumbo();
-  return { palanca: d, luzPalanca: libre && !d.x && !d.y, prisa: libre && quedan <= 5, derecho: { dibujo: 'bajar', color: 'verde', luz: libre, hundido } };
+  const u = usables(), jugando = modo() === 'garra', d = u.palanca ? rumbo() : { x: 0, y: 0 };
+  return {
+    palanca: { x: d.x, y: d.y, activo: u.palanca, luz: u.palanca && !d.x && !d.y }, prisa: u.palanca && quedan <= 5,
+    garra: { dibujo: jugando ? 'bajar' : 'garra', color: jugando ? 'verde' : 'amarillo', activo: u.garra, hundido },
+  };
 }
 
 /* ---------- Bucle ---------- */
@@ -668,9 +642,9 @@ let antes = 0, lentos = 0, cuadros = 0, vivo = true;
 function pintar(dt) {
   if (acto) { actuar(dt); r.clear(); r.render(sala, camSala); return; }
   if (enHabitacion) { if (habitacion.avanzar(dt)) { r.clear(); r.render(habitacion.escena, habitacion.camara); } return; } // si nada se mueve, no se dibuja
-  avanzar(dt); maneta.avanzar(dt); colocar(); moverCamara(dt);
+  avanzar(dt); maneta.avanzar(dt, usables().rueda); colocar();
   // Los mandos solo parpadean si nadie los toca: basta con dibujarlos en fotogramas alternos
-  dtMando += dt; turno = !turno; if (turno || dedo !== null || hundido || hundidoIzq) { const d = dtMando; dtMando = 0; mando.pintar(d, estadoMandos()); }
+  dtMando += dt; turno = !turno; if (turno || dedo !== null || hundido) { const d = dtMando; dtMando = 0; mando.pintar(d, estadoMandos()); }
   const t = performance.now() / 1000; bombillas.forEach((m, i) => m.emissiveIntensity = calma ? 1 : (Math.floor(t * 2) + i) % 2 ? 1.5 : .25);
   r.clear(); r.render(escena, camara);
 }
@@ -695,7 +669,7 @@ async function empezar() {
   const barra = $('barra').firstElementChild;
   const [f] = await Promise.all([crearFisica(), document.fonts?.load('900 100px Grandstander', 'La garra').catch(() => {})]);
   fisica = f; jugada = new Jugada(f);
-  mando = crearMando($('lienzoMando'), $('palanca'), $('gordo'), PRECIO_BOLA); maquina(); dibujarGarra(); fundirFijas(); barra.style.width = '30%'; montarManeta(); montarHabitacion(); vestir();
+  mando = crearMando($('lienzoMando'), $('palanca'), $('gordo')); maquina(); dibujarGarra(); fundirFijas(); barra.style.width = '30%'; montarManeta(); montarHabitacion(); vestir();
   piedras = new THREE.InstancedMesh(geometriaPiedra(), new THREE.MeshPhysicalMaterial({ roughness: .12, clearcoat: 1, clearcoatRoughness: .05 }), N_PIEDRAS + 8);
   for (let i = 0; i < N_PIEDRAS + 8; i++) piedras.setColorAt(i, new THREE.Color(COLORES_PIEDRA[i % 6])); piedras.castShadow = piedras.receiveShadow = true; piedras.frustumCulled = false; escena.add(piedras);
   const g = fisica.garra; g.y = 9; g.x = -8; // la garra se aparta mientras se llena la máquina
@@ -719,8 +693,7 @@ window.garraAtras = () => {
   const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true; }
   if (acto) { terminar(); return true; }
   if (enHabitacion) { salirHabitacion(); return true; }
-  if (enBolas && maneta.fase === 'girar') { salirDeBolas(); return true; }
   return false;
 };
 // Para probar el juego desde la consola del navegador
-window.garra = { hacerFotos, get habitacion() { return habitacion; }, entrarHabitacion, get maneta() { return maneta; }, get modo() { return modo(); }, irABolas, camara, cola, cabeza, dedos, entorno, THREE, get fisica() { return fisica; }, get jugada() { return jugada; }, get acto() { return acto; }, pintar, presentar, dar, terminar, pulsar, apretadas, guardado, set palanca(p) { palanca = p; }, get quedan() { return quedan; }, r, parar() { vivo = false; }, pagar() { pagada = true; pintarBoton(); } };
+window.garra = { hacerFotos, get habitacion() { return habitacion; }, entrarHabitacion, get maneta() { return maneta; }, get modo() { return modo(); }, camara, cola, cabeza, dedos, entorno, THREE, get fisica() { return fisica; }, get jugada() { return jugada; }, get acto() { return acto; }, pintar, presentar, dar, terminar, pulsar, apretadas, guardado, set palanca(p) { palanca = p; }, get quedan() { return quedan; }, r, parar() { vivo = false; }, pagar() { pagada = true; pintarBoton(); } };

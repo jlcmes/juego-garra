@@ -23,7 +23,7 @@ Dentro de cada bola hay una sorpresa que cobra vida: dinosaurios que corren, pec
 • Con cinco iguales se consigue la versión dorada
 • Un tesoro escondido para quien consiga todas las colecciones
 • Una tiendecita para cambiar la máquina, la garra y el láser con las piedrecitas que se ganan jugando
-• Fácil de usar: una palanca y un botón
+• Fácil de usar: una palanca, una rueda y dos botones
 • El juego dice en voz alta los nombres, para quien todavía no lee
 • Música tranquila, que se puede quitar
 
