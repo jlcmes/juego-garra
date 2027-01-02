@@ -7,14 +7,16 @@ import { crearFisica, Jugada, DT, W, D, HUECO, RIEL, DEDO, ARRIBA, CENTRO } from
 import { CATALOGO, GRUPOS, TESORO, TARIMA_TESORO, POR_ID, cargarModelo, rutaModelo, rutaFoto, precargarFotos, crearBola, crearMonton, figuraQuieta, figuraViva, peluche, geometriaPiedra, COLORES_BOLA, COLORES_PIEDRA, capasDePelo } from './premios.js';
 import { crearMando } from './mando.js';
 import { crearMaquinita } from './maquinita.js';
+import { crearHabitacion } from './habitacion.js';
+import { ajustar } from './encuadre.js';
 import * as audio from './sonido.js';
 
-const $ = i => document.getElementById(i), azar = a => a[Math.floor(Math.random() * a.length)];
+const $ = i => document.getElementById(i);
 const CLAVE = 'garra-de-los-regalos', calma = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const N_BOLAS = 23, N_PELUCHES = 12, N_PIEDRAS = 24;
 
 /* ---------- Lo que se guarda ---------- */
-let guardado = { piedras: 0, col: {}, tiene: ['m-rosa', 'g-plata', 'l-rojo'], puesto: { m: 'm-rosa', g: 'g-plata', l: 'l-rojo' }, sonido: true, conjuntos: [], tesoro: false };
+let guardado = { piedras: 0, col: {}, tiene: ['m-rosa', 'g-plata', 'l-rojo'], puesto: { m: 'm-rosa', g: 'g-plata', l: 'l-rojo' }, sonido: true, conjuntos: [], tesoro: false, dorados: [] };
 try { const g = JSON.parse(localStorage.getItem(CLAVE)); if (g) guardado = { ...guardado, ...g, puesto: { ...guardado.puesto, ...g.puesto } }; } catch {}
 const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(guardado)); } catch {} pintarContadores(); };
 function pintarContadores() {
@@ -33,8 +35,10 @@ const TIENDA = [
 ];
 const COSA = Object.fromEntries(TIENDA.flatMap(t => t.cosas).map(c => [c.id, c]));
 const CIELO = '#ffbe1c', PISO = '#f29a00'; // colores normales de la sala
-const PRECIO_SORPRESA = 12, PRECIO_BOLA = 10, PREMIO_CONJUNTO = 15;
+const PARA_DORADO = 5; // con cuántos iguales se consigue el dorado
+const PRECIO_BOLA = 10, PREMIO_CONJUNTO = 15;
 const miembros = g => CATALOGO.filter(p => p.grupo === g), completo = g => miembros(g).every(p => guardado.col[p.id]);
+const esDorado = id => guardado.dorados.includes(id), nombreDorado = p => `${p.nombre} ${p.un === 'una' ? 'dorada' : 'dorado'}`;
 const conseguidos = () => CATALOGO.filter(p => guardado.col[p.id]).length;
 
 /* ---------- Escena ---------- */
@@ -49,7 +53,7 @@ try { const c = JSON.parse(localStorage.getItem(CLAVE_NIVEL)); if (NIVELES[c?.ni
 const nitidez = () => Math.min(devicePixelRatio || 1, NIVELES[nivel].nitidez);
 function aplicarNivel() {
   const n = NIVELES[nivel]; capasDePelo.n = n.pelo; escena.traverse(o => { if (o.userData.pelo) o.count = n.pelo; });
-  foco.castShadow = luzSala.castShadow = n.sombras; maquinita.sombras(n.sombras); mando.nitidez(nitidez()); anchoAnt = 0; encuadrar();
+  foco.castShadow = luzSala.castShadow = n.sombras; maquinita.sombras(n.sombras); habitacion.sombras(n.sombras); mando.nitidez(nitidez()); anchoAnt = 0; encuadrar();
 }
 r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1;
 r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.autoClear = false;
@@ -81,6 +85,7 @@ function fundirFijas() { for (const [mat, l] of fijas) { const m = new THREE.Mes
 function dibujo(an, al, f) { const c = document.createElement('canvas'); c.width = an; c.height = al; f(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
 
 let maquinita = null, enMaquinita = false; // la máquina de bolas y si se está jugando con ella
+let habitacion = null, enHabitacion = false;
 const bombillas = []; // dos materiales: se encienden por turnos
 function maquina() {
   const X = W + .16, Z = D + .16, ALTO = 5;
@@ -228,10 +233,10 @@ function hacerFotosPremios(hechas) {
   const l = new THREE.DirectionalLight('#fff', 2); l.position.set(1, 3, 3); e.add(l);
   const c = new THREE.PerspectiveCamera(26, 1, .1, 20);
   r.setPixelRatio(1); r.setSize(200, 200, false); r.setClearColor(0, 0);
-  for (const p of [...CATALOGO, TESORO]) {
-    const f = figuraQuieta(p.id, 1.75), pel = p.tipo === 'peluche'; f.rotation.y = pel ? -.3 : .75; e.add(f);
+  for (const [p, dorado] of [...CATALOGO, TESORO].flatMap(p => p === TESORO ? [[p, false]] : [[p, false], [p, true]])) {
+    const f = figuraQuieta(p.id, 1.75, dorado), pel = p.tipo === 'peluche'; f.rotation.y = pel ? -.3 : .75; e.add(f);
     c.position.set(0, pel ? .3 : .7, pel ? 3.3 : 3.5); c.lookAt(0, pel ? .06 : 0, 0);
-    r.clear(); r.render(e, c); hechas[p.id] = lienzo.toDataURL('image/webp', .86); e.remove(f);
+    r.clear(); r.render(e, c); hechas[(dorado ? 'oro-' : '') + p.id] = lienzo.toDataURL('image/webp', .86); e.remove(f);
   }
 }
 
@@ -255,12 +260,13 @@ confeti.frustumCulled = false; sala.add(confeti);
 const cola = []; let acto = null;
 const elastico = t => t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 3) * Math.cos(t * 7);
 // Cada figura sabe moverse sola: anda, rueda, nada, flota, vuela o da botes
-function sacar(id, ang, R, talla) {
-  const v = figuraViva(id), base = new THREE.Group(); base.add(v.obj); sala.add(base); base.visible = false;
+function sacar(id, ang, R, talla, dorado = false, padre = sala) {
+  const v = figuraViva(id, dorado), base = new THREE.Group(); base.add(v.obj); padre.add(base); base.visible = false;
   v.obj.traverse(o => { if (o.isMesh && !o.isInstancedMesh) o.castShadow = true; });
   return { ...v, base, ang, R, talla, rapidez: 0, plan: 0, planT: 0 };
 }
 const PLAN = [['saltar', 1.1, 0], ['andar', 5, .75], ['correr', 4, 1.9], ['saltar', 1.1, 0], ['saluda', 2, 0], ['quieto', 1.6, 0]];
+function retirar(f) { f.mezcla?.stopAllAction(); f.obj.rotation.set(0, 0, 0); f.base.removeFromParent(); }
 function cambiar(a, n) { const s = a.acc?.[n]; if (!s || a.ahora === s) return; s.reset().fadeIn(.25).play(); a.ahora?.fadeOut(.25); a.ahora = s; }
 function mover(a, u, dt, desfile) {
   const modo = a.info.modo, o = a.obj; let vel = desfile ? .62 : 1, alto = 0;
@@ -287,10 +293,11 @@ function mover(a, u, dt, desfile) {
     a.base.position.set(Math.sin(a.ang) * R, a.base.position.y, Math.cos(a.ang) * R); a.base.rotation.y = a.ang + Math.PI / 2;
   }
 }
-function presentar(p) { // { id, bola, nuevo, gana }, { conjunto } o { id, tesoro }
-  const ids = p.conjunto ? miembros(p.conjunto).map(x => x.id) : [p.id], n = ids.length, grupo = p.conjunto ?? POR_ID[p.id].grupo;
-  const crear = () => p.conjunto ? ids.map((id, i) => sacar(id, i / n * Math.PI * 2, 1.36, Math.min(.62, 3.5 / n))) : [sacar(p.id, -.6, .92, POR_ID[p.id].modo === 'botar' && innerWidth > innerHeight && innerHeight < 520 ? .74 : 1)];
-  const este = acto = { ...p, grupo, figuras: [], lista: false, t: 0, abierto: false, brinco: -1, bolaObj: null };
+function presentar(p) { // { id, bola, nuevo, gana }, { conjunto }, { id, tesoro } o { dorados: [ids] }
+  const ids = p.conjunto ? miembros(p.conjunto).map(x => x.id) : p.dorados ?? [p.id], n = ids.length, grupo = p.conjunto ?? POR_ID[ids[0]].grupo, desfile = !!p.conjunto || n > 1;
+  const oro = id => !!p.dorados || ((p.repaso || p.conjunto) && esDorado(id)); // recién salido de la bola, siempre es el normal
+  const crear = () => desfile ? ids.map((id, i) => sacar(id, i / n * Math.PI * 2, 1.36, Math.min(.62, 3.5 / n), oro(id))) : [sacar(ids[0], -.6, .92, POR_ID[ids[0]].modo === 'botar' && innerWidth > innerHeight && innerHeight < 520 ? .74 : 1, oro(ids[0]))];
+  const este = acto = { ...p, grupo, desfile, figuras: [], lista: false, t: 0, abierto: false, brinco: -1, bolaObj: null };
   tarima.material.color.set(GRUPOS[grupo]?.suelo ?? TARIMA_TESORO); tarima.material.roughness = ['nadar', 'flotar'].includes(GRUPOS[grupo]?.modo) ? .12 : .8;
   if (p.tesoro) vestir(); // detrás del osito, la garra y las máquinas ya se vuelven de oro
   if (p.bola != null) { acto.bolaObj = crearBola(p.bola); acto.bolaObj.scale.setScalar(.01); sala.add(acto.bolaObj); audio.suena.tembleque(); }
@@ -307,12 +314,16 @@ function destapar(a) {
   if (a.conjunto) {
     audio.suena.campanas(); audio.decir(a.repaso ? a.conjunto : `¡Bravo! ¡Has completado la colección ${a.conjunto}!`);
     $('premioNombre').textContent = a.repaso ? a.conjunto : '¡Colección completa!'; $('premioDetalle').textContent = a.repaso ? '¡Completa!' : a.conjunto; $('premioGana').textContent = a.repaso ? '' : `+${PREMIO_CONJUNTO} piedrecitas`;
+  } else if (a.dorados) {
+    const p = POR_ID[a.dorados[0]], varios = a.dorados.length > 1, n = nombreDorado(p); audio.suena.campanas();
+    audio.decir(varios ? '¡Bravo! ¡Tienes regalos dorados!' : `¡Bravo! ¡Ya tienes ${PARA_DORADO}! Has ganado ${p.un} ${n}`);
+    $('premioNombre').textContent = varios ? '¡Regalos dorados!' : `¡${n}!`; $('premioDetalle').textContent = `¡Ya tienes ${PARA_DORADO}${varios ? ' de cada uno' : ''}!`; $('premioGana').textContent = 'Te espera en la habitación';
   } else if (a.id === TESORO.id) {
     audio.suena.campanas(); audio.decir(a.repaso ? '¡El osito de oro!' : '¡Bravo! ¡Tienes todas las colecciones! Has ganado el osito de oro, y ahora la garra y las máquinas son de oro.');
     $('premioNombre').textContent = '¡El osito de oro!'; $('premioDetalle').textContent = '¡Tienes todas las colecciones!'; $('premioGana').textContent = a.repaso ? '' : 'Garra y máquinas de oro';
   } else {
-    const f = POR_ID[a.id]; audio.suena.premio(); audio.decir(`¡${f.un} ${f.nombre}!`);
-    $('premioNombre').textContent = `¡${f.un[0].toUpperCase() + f.un.slice(1)} ${f.nombre.toLowerCase()}!`;
+    const f = POR_ID[a.id], n = a.repaso && esDorado(a.id) ? nombreDorado(f) : f.nombre; audio.suena.premio(); audio.decir(`¡${f.un} ${n}!`);
+    $('premioNombre').textContent = `¡${f.un[0].toUpperCase() + f.un.slice(1)} ${n.toLowerCase()}!`;
     $('premioDetalle').textContent = a.repaso ? f.grupo : a.nuevo ? '¡Nuevo en tu colección!' : 'Ya tienes ' + guardado.col[a.id];
     $('premioGana').textContent = a.repaso ? '' : `+${a.gana} piedrecitas`;
   }
@@ -339,9 +350,9 @@ function actuar(dt) {
     if (a.brinco >= 0 && (a.brinco += dt * 2) >= 1) a.brinco = -1;
     const salto = a.brinco >= 0 ? Math.sin(a.brinco * Math.PI) * .7 : 0;
     a.figuras.forEach((f, i) => { // en el desfile van apareciendo de una en una, con las campanitas
-      f.base.scale.setScalar(Math.max(.001, elastico((u - (a.conjunto ? i * .22 : 0)) / .8) * f.talla)); f.base.position.y = salto; mover(f, u, dt, !!a.conjunto);
+      f.base.scale.setScalar(Math.max(.001, elastico((u - (a.desfile ? i * .22 : 0)) / .8) * f.talla)); f.base.position.y = salto; mover(f, u, dt, a.desfile);
     });
-    if ((a.conjunto || a.id === TESORO.id) && a.conf > 3.6 && u < 9) lanzarConfeti(a);
+    if ((a.conjunto || a.dorados || a.id === TESORO.id) && a.conf > 3.6 && u < 9) lanzarConfeti(a);
     a.conf += dt;
     papel.forEach((c, i) => { c.v.y -= 7 * dt; c.v.multiplyScalar(1 - dt * .9); c.p.addScaledVector(c.v, dt); m4.compose(c.p, q4.setFromEuler(new THREE.Euler(c.g + u * 5, c.g * 2 + u * 3, 0)), a.conf < 3.5 && !calma ? uno : v3.set(0, 0, 0)); confeti.setMatrixAt(i, m4); });
     confeti.instanceMatrix.needsUpdate = true;
@@ -350,7 +361,7 @@ function actuar(dt) {
 }
 function terminar() {
   if (!acto?.abierto) return;
-  const repaso = acto.repaso; for (const f of acto.figuras) { f.mezcla?.stopAllAction(); f.obj.rotation.set(0, 0, 0); sala.remove(f.base); } if (acto.bolaObj) sala.remove(acto.bolaObj);
+  const repaso = acto.repaso; acto.figuras.forEach(retirar); if (acto.bolaObj) sala.remove(acto.bolaObj);
   acto = null; $('premio').hidden = true; document.body.classList.remove('enseña');
   if (cola.length) presentar(cola.shift()); else if (repaso) abrirColeccion();
 }
@@ -363,7 +374,7 @@ const apretadas = new Map(), FLECHAS = { ArrowUp: 'n', ArrowDown: 's', ArrowLeft
 const hay = d => [...apretadas.values()].includes(d);
 function pintarBoton() { $('gordo').setAttribute('aria-label', pagada ? 'Bajar la garra' : 'Echar moneda'); }
 function pulsar() {
-  audio.despertar(); if (acto) return terminar(); if (enMaquinita) return maquinita.accionar();
+  audio.despertar(); if (acto) return terminar(); if (enHabitacion) return; if (enMaquinita) return maquinita.accionar();
   if (jugada.fase !== 'mover' || monedaT >= 0) return;
   if (!pagada) { monedaT = 0; moneda.visible = true; audio.suena.moneda(); return; }
   audio.suena.boton(); jugada.bajar(); pintarBoton();
@@ -377,9 +388,16 @@ function recoger(p) {
 function dar(id, bola) {
   const nuevo = !guardado.col[id], gana = nuevo ? 5 : 3;
   guardado.col[id] = (guardado.col[id] || 0) + 1; guardado.piedras += gana; guardar();
-  cola.push({ id, bola, nuevo, gana });
+  cola.push({ id, bola, nuevo, gana }); darDorados();
   for (const g in GRUPOS) if (!guardado.conjuntos.includes(g) && completo(g)) { guardado.conjuntos.push(g); guardado.piedras += PREMIO_CONJUNTO; guardar(); cola.push({ conjunto: g }); }
   darTesoro();
+}
+// Con PARA_DORADO iguales, ese regalo pasa a ser dorado en la colección y en la habitación. Se mira también al abrir el juego,
+// por los que ya se tenían de antes: si son varios salen juntos, en desfile
+function darDorados() {
+  const ids = CATALOGO.filter(p => guardado.col[p.id] >= PARA_DORADO && !esDorado(p.id)).map(p => p.id); if (!ids.length) return;
+  guardado.dorados = [...guardado.dorados, ...ids]; guardar();
+  for (let i = 0; i < ids.length; i += 8) cola.push({ dorados: ids.slice(i, i + 8) });
 }
 // Con todas las colecciones: el osito de oro, y la garra y las máquinas doradas ya puestas
 function darTesoro() {
@@ -467,6 +485,7 @@ const enLienzo = (e, f) => { const c = lienzo.getBoundingClientRect(); f(e.clien
 lienzo.addEventListener('pointerdown', e => { if (!enMaquinita || acto || dedoBolas !== null) return; dedoBolas = e.pointerId; lienzo.setPointerCapture(dedoBolas); enLienzo(e, maquinita.tocar); });
 lienzo.addEventListener('pointermove', e => { if (e.pointerId === dedoBolas) enLienzo(e, maquinita.arrastrar); });
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) lienzo.addEventListener(n, e => { if (e.pointerId === dedoBolas) { dedoBolas = null; maquinita.levantar(); } });
+lienzo.addEventListener('pointerdown', e => { if (enHabitacion && !acto) enLienzo(e, (x, y) => habitacion.tocar(x / lienzo.clientWidth * 2 - 1, 1 - y / lienzo.clientHeight * 2)); });
 lienzo.addEventListener('pointerdown', () => { audio.despertar(); if (acto?.abierto && acto.brinco < 0) { acto.brinco = 0; audio.suena.boton(); } });
 
 /* ---------- Colección y tiendecita ---------- */
@@ -477,7 +496,8 @@ function abrirColeccion() {
   $('listaCol').innerHTML = `<section class="${oro ? 'ok' : ''}"><h3>Tesoro<span class="avance"><i style="width:${conseguidos() / CATALOGO.length * 100}%"></i></span><span>${conseguidos()}/${CATALOGO.length}</span></h3>
     <div class="rejilla"><button data-id="${TESORO.id}" class="${oro ? '' : 'falta'}" aria-label="${oro ? TESORO.nombre : 'Se gana con todas las colecciones'}"><img alt="" src="${fotos[TESORO.id]}">${oro ? TESORO.nombre : '?'}</button></div></section>` + Object.keys(GRUPOS).map(g => { const l = miembros(g), n = l.filter(p => guardado.col[p.id]).length, ok = n === l.length;
     return `<section class="${ok ? 'ok' : ''}"><h3>${g}<span class="avance"><i style="width:${n / l.length * 100}%"></i></span><span>${n}/${l.length}</span>${ok ? `<button class="desfile" data-g="${g}" aria-label="Ver el desfile de ${g}"><svg viewBox="0 0 24 24"><path d="M6 3.500v17l14-8.500z" fill="#fff" stroke="#fff" stroke-width="2.500" stroke-linejoin="round"/></svg></button>` : ''}</h3>
-    <div class="rejilla">${l.map((p, i) => { const c = guardado.col[p.id]; return `<button data-id="${p.id}" class="${c ? '' : 'falta'}" aria-label="${c ? p.nombre : 'Aún no lo tienes'}"><img alt="" style="animation-delay:${-i * .17}s" src="${fotos[p.id] || ''}">${c ? p.nombre : '?'}${c > 1 ? `<b>x${+c}</b>` : ''}</button>`; }).join('')}</div></section>`; }).join('');
+    <div class="rejilla">${l.map((p, i) => { const c = guardado.col[p.id]; const d = esDorado(p.id), n = d ? nombreDorado(p) : p.nombre;
+      return `<button data-id="${p.id}" class="${c ? d ? 'dorada' : '' : 'falta'}" aria-label="${c ? n : 'Aún no lo tienes'}"><img alt="" style="animation-delay:${-i * .17}s" src="${rutaFoto(p.id, d)}">${c ? n : '?'}${c && !d ? `<span class="puntos" aria-label="${c} de ${PARA_DORADO} para el dorado">${Array.from({ length: PARA_DORADO }, (_, i) => `<i class="${i < c ? 'si' : ''}"></i>`).join('')}</span>` : ''}${c > 1 ? `<b>x${+c}</b>` : ''}</button>`; }).join('')}</div></section>`; }).join('');
   if (!$('coleccion').open) $('coleccion').showModal();
 }
 $('listaCol').onclick = e => {
@@ -516,14 +536,11 @@ function hacerFotosTienda(hechas) {
 const precio = p => `<span class="precio">${PIEDRA}${p}</span><span class="hucha"><i style="width:${Math.min(100, guardado.piedras / p * 100)}%"></i></span>`;
 const ESTRELLA = document.querySelector('#abreColeccion svg').outerHTML;
 const progresoTesoro = () => `<span class="precio">${ESTRELLA}${conseguidos()}/${CATALOGO.length}</span><span class="hucha"><i style="width:${conseguidos() / CATALOGO.length * 100}%"></i></span>`;
-const REGALO = document.querySelector('#sorpresa .caja').outerHTML;
 function abrirTienda() {
-  const faltan = CATALOGO.filter(p => !guardado.col[p.id]);
   $('oferta').hidden = true;
   $('listaTienda').innerHTML = TIENDA.map(t => `<h3>${t.titulo}</h3><div class="rejilla">${t.cosas.map(c => { const mio = guardado.tiene.includes(c.id), puesto = guardado.puesto[c.id[0]] === c.id;
     return `<button data-c="${c.id}" class="${puesto ? 'puesto' : c.premio && !mio ? 'cerrado' : ''}" aria-pressed="${puesto}"><img alt="" src="${fotosTienda[c.id]}">${c.n}${puesto ? '<b class="visto" aria-label="Puesto">' + VISTO + '</b>' : mio ? '' : c.premio ? progresoTesoro() : precio(c.p)}</button>`; }).join('')}</div>`).join('');
   $('bolasFoto').src = fotosTienda['bolas-' + guardado.puesto.m]; $('bolasPrecio').innerHTML = precio(PRECIO_BOLA);
-  $('sorpresa').hidden = !faltan.length; $('sorpresaPrecio').innerHTML = precio(PRECIO_SORPRESA);
   if (!$('tienda').open) $('tienda').showModal();
 }
 const VISTO = '<svg viewBox="0 0 24 24"><path d="m4 13 5.500 5.500L20 6" fill="none" stroke="#fff" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -541,10 +558,25 @@ $('listaTienda').onclick = e => {
   if (c.premio) { audio.suena.casi(); return audio.decir(`${voz}. Se gana con todas las colecciones`); }
   ofrecer({ foto: `<img alt="" src="${fotosTienda[id]}">`, nombre: voz, voz, cuesta: c.p, comprar() { guardado.piedras -= c.p; guardado.tiene.push(id); poner(); } });
 };
-$('sorpresa').onclick = () => { if (!acto) ofrecer({ foto: REGALO, nombre: 'Un regalo nuevo', voz: 'Un regalo sorpresa', cuesta: PRECIO_SORPRESA, comprar() {
-  const e = azar(CATALOGO.filter(p => !guardado.col[p.id])); if (!e) return;
-  guardado.piedras -= PRECIO_SORPRESA; dar(e.id, e.tipo === 'bola' ? 0 : null); $('tienda').close(); presentar(cola.shift());
-} }); };
+/* ---------- Habitación de los regalos ---------- */
+// Cada colección tiene su balda; el osito de oro va con los de Navidad, que son menos
+const BALDAS = Object.keys(GRUPOS).map(g => [...miembros(g).map(p => p.id), ...(g === 'Navidad' ? [TESORO.id] : [])]);
+function montarHabitacion() {
+  habitacion = crearHabitacion({
+    entorno, dibujo, baldas: BALDAS, mover: (f, u, dt) => mover(f, u, dt, false), alSaltar: audio.suena.boton,
+    async crear(id, padre) { await cargarModelo(id); const f = sacar(id, 0, 1.15, .95, esDorado(id), padre); f.ang0 = 0; f.base.visible = true; f.base.scale.setScalar(f.talla); return f; },
+    quitar: retirar,
+    alTocar(id) { const p = POR_ID[id]; (esDorado(id) ? audio.suena.campanas : audio.suena.piedra)(); audio.decir(esDorado(id) ? nombreDorado(p) : p.nombre); },
+  });
+}
+async function entrarHabitacion() {
+  const mios = [...CATALOGO.filter(p => guardado.col[p.id]), ...(guardado.tesoro ? [TESORO] : [])];
+  $('coleccion').close(); enHabitacion = true; audio.motor(0); document.body.classList.add('cuarto'); encuadrar(); audio.suena.boton();
+  audio.decir(mios.length ? 'Toca un regalo para jugar con él' : 'Consigue regalos para llenar la habitación');
+  await habitacion.llenar(mios.map(p => ({ id: p.id, foto: rutaFoto(p.id, esDorado(p.id)) })));
+}
+function salirHabitacion() { enHabitacion = false; habitacion.recoger(); document.body.classList.remove('cuarto'); encuadrar(); audio.suena.boton(); abrirColeccion(); }
+$('abreHabitacion').onclick = entrarHabitacion; $('salirHabitacion').onclick = salirHabitacion;
 
 /* ---------- Máquina de bolas ---------- */
 // Elige al azar; lo que aún no se tiene pesa el doble, y lo que ya está dentro de la máquina, menos
@@ -586,21 +618,11 @@ let anchoAnt = 0, altoAnt = 0;
 function encuadrar() {
   const a = $('escena').clientWidth, h = $('escena').clientHeight; if (!a || !h) return;
   if (a !== anchoAnt || h !== altoAnt) { r.setPixelRatio(nitidez()); r.setSize(a, h, false); anchoAnt = a; altoAnt = h; }
-  maquinita?.encuadrar(a, h);
+  maquinita?.encuadrar(a, h); habitacion?.encuadrar(a, h);
   // Vista inclinada y pegada a los premios: entran el suelo de la urna y la garra, nada más
-  const dir = new THREE.Vector3(0, 1.12, 1).normalize(), der = new THREE.Vector3(1, 0, 0), alto = new THREE.Vector3().crossVectors(dir, der);
-  const puntos = [[-3.3, .1, 2.5], [3.3, .1, 2.5], [-3.1, 0, -2.3], [3.1, 0, -2.3], [0, 4.1, -1.5]].map(p => new THREE.Vector3(...p));
-  const margen = Math.min(.24, 66 / h * 2); // hueco para los botones de arriba
-  camara.aspect = a / h; const mira = new THREE.Vector3(0, 1, 0);
-  for (let vuelta = 0; vuelta < 3; vuelta++) {
-    let lo = 6, hi = 50;
-    const medir = d => { camara.position.copy(mira).addScaledVector(dir, d); camara.lookAt(mira); camara.updateProjectionMatrix(); camara.updateMatrixWorld();
-      let x = 0, y0 = 9, y1 = -9; for (const p of puntos) { v3.copy(p).project(camara); x = Math.max(x, Math.abs(v3.x)); y0 = Math.min(y0, v3.y); y1 = Math.max(y1, v3.y); } return { x, y0, y1 }; };
-    for (let i = 0; i < 22; i++) { const d = (lo + hi) / 2, m = medir(d); m.x <= 1 && m.y1 - m.y0 <= 2 - margen ? hi = d : lo = d; }
-    const m = medir(hi); mira.addScaledVector(alto, ((m.y1 + m.y0) / 2 + margen / 2) * hi * Math.tan(camara.fov * Math.PI / 360));
-    medir(hi);
-  }
-camSala.aspect = a / h; const tumbado = a > h && h < 520, ds = tumbado ? 6.7 : Math.max(9, 7.4 / Math.min(1, a / h * 1.05)); camSala.position.set(0, (tumbado ? .9 : .8) + ds * .24, ds); camSala.lookAt(0, tumbado ? .84 : .85, 0); camSala.updateProjectionMatrix();
+  camara.aspect = a / h; // de margen, el hueco de los botones de arriba
+  ajustar(camara, new THREE.Vector3(0, 1.12, 1), [[-3.3, .1, 2.5], [3.3, .1, 2.5], [-3.1, 0, -2.3], [3.1, 0, -2.3], [0, 4.1, -1.5]], Math.min(.24, 66 / h * 2));
+  camSala.aspect = a / h; const tumbado = a > h && h < 520, ds = tumbado ? 6.7 : Math.max(9, 7.4 / Math.min(1, a / h * 1.05)); camSala.position.set(0, (tumbado ? .9 : .8) + ds * .24, ds); camSala.lookAt(0, tumbado ? .84 : .85, 0); camSala.updateProjectionMatrix();
 }
 new ResizeObserver(encuadrar).observe($('escena'));
 let mando;
@@ -610,6 +632,7 @@ let dtMando = 0, turno = false;
 let antes = 0, lentos = 0, cuadros = 0, vivo = true;
 function pintar(dt) {
   if (acto) { actuar(dt); r.clear(); r.render(sala, camSala); return; }
+  if (enHabitacion) { if (habitacion.avanzar(dt)) { r.clear(); r.render(habitacion.escena, habitacion.camara); } return; } // si nada se mueve, no se dibuja
   if (enMaquinita) { maquinita.avanzar(dt); pintarGirar(); r.clear(); r.render(maquinita.escena, maquinita.camara); return; }
   avanzar(dt); colocar();
   const libre = jugada.fase === 'mover' && monedaT < 0;
@@ -639,7 +662,7 @@ async function empezar() {
   const barra = $('barra').firstElementChild;
   const [f] = await Promise.all([crearFisica(), document.fonts?.load('900 100px Grandstander', 'La garra').catch(() => {})]);
   fisica = f; jugada = new Jugada(f);
-  mando = crearMando($('lienzoMando'), $('palanca'), $('gordo')); maquina(); dibujarGarra(); fundirFijas(); barra.style.width = '30%'; montarMaquinita(); vestir();
+  mando = crearMando($('lienzoMando'), $('palanca'), $('gordo')); maquina(); dibujarGarra(); fundirFijas(); barra.style.width = '30%'; montarMaquinita(); montarHabitacion(); vestir();
   piedras = new THREE.InstancedMesh(geometriaPiedra(), new THREE.MeshPhysicalMaterial({ roughness: .12, clearcoat: 1, clearcoatRoughness: .05 }), N_PIEDRAS + 8);
   for (let i = 0; i < N_PIEDRAS + 8; i++) piedras.setColorAt(i, new THREE.Color(COLORES_PIEDRA[i % 6])); piedras.castShadow = piedras.receiveShadow = true; piedras.frustumCulled = false; escena.add(piedras);
   const g = fisica.garra; g.y = 9; g.x = -8; // la garra se aparta mientras se llena la máquina
@@ -650,7 +673,7 @@ async function empezar() {
   while (g.y > ARRIBA) fisica.paso(0, 0, -5);
   g.y = ARRIBA; for (let k = 0; k < 120; k++) jugada.paso();
   for (const p of [...fisica.premios]) if (p.cuerpo.translation().y < -.3) { p.cuerpo.setTranslation({ x: 1, y: 3, z: 0 }, true); p.cuerpo.setLinvel({ x: 0, y: 0, z: 0 }, true); }
-  maquinita.ponerRotulo(['tiranosaurio', 'unicornio', 'cocherojo', 'delfin', 'astropanda', 'panda'].map(id => fotos[id]).filter(Boolean)); darTesoro(); aplicarNivel(); pintarContadores(); pintarSonido(); pintarBoton();
+  maquinita.ponerRotulo(['tiranosaurio', 'unicornio', 'cocherojo', 'delfin', 'astropanda', 'panda'].map(id => fotos[id]).filter(Boolean)); darDorados(); darTesoro(); aplicarNivel(); pintarContadores(); pintarSonido(); pintarBoton();
   $('carga').remove(); $('arriba').hidden = false; pintar(0); requestAnimationFrame(t => { antes = t; bucle(t); });
 }
 await empezar();
@@ -662,8 +685,9 @@ window.garraAtras = () => {
   if (!$('oferta').hidden && $('tienda').open) { $('oferta').hidden = true; return true; }
   const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true; }
   if (acto) { terminar(); return true; }
+  if (enHabitacion) { salirHabitacion(); return true; }
   if (enMaquinita) { salirMaquinita(); return true; }
   return false;
 };
 // Para probar el juego desde la consola del navegador
-window.garra = { hacerFotos, get maquinita() { return maquinita; }, entrarMaquinita, cola, cabeza, dedos, entorno, THREE, get fisica() { return fisica; }, get jugada() { return jugada; }, get acto() { return acto; }, pintar, presentar, dar, terminar, pulsar, apretadas, guardado, set palanca(p) { palanca = p; }, get quedan() { return quedan; }, r, parar() { vivo = false; }, pagar() { pagada = true; pintarBoton(); } };
+window.garra = { hacerFotos, get habitacion() { return habitacion; }, entrarHabitacion, get maquinita() { return maquinita; }, entrarMaquinita, cola, cabeza, dedos, entorno, THREE, get fisica() { return fisica; }, get jugada() { return jugada; }, get acto() { return acto; }, pintar, presentar, dar, terminar, pulsar, apretadas, guardado, set palanca(p) { palanca = p; }, get quedan() { return quedan; }, r, parar() { vivo = false; }, pagar() { pagada = true; pintarBoton(); } };

@@ -156,6 +156,23 @@ const FINO = { lados: [14, 10], capas: 7 }, LIGERO = { lados: [10, 7], capas: 4 
 export const capasDePelo = { n: LIGERO.capas }; // capas de los ligeros: baja si el móvil va justo
 const oro = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .6, roughness: .24, emissive: '#5a3400' }); // el tesoro no lleva pelito: brilla
 const pelo = materialPelo(), geometrias = {};
+// Versión dorada de cualquier material: cada color pasa a un tono de oro más claro o más oscuro, así se siguen viendo la cara y los detalles
+const dorados = new Map();
+function dorar(mat) {
+  if (!dorados.has(mat)) {
+    const m = mat.clone(), antes = Object.hasOwn(mat, 'onBeforeCompile') ? mat.onBeforeCompile : null;
+    m.metalness = .6; m.roughness = .3; m.emissive.set('#4a2a00');
+    m.onBeforeCompile = (s, r) => {
+      antes?.(s, r);
+      s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `float luz=sqrt(dot(diffuseColor.rgb,vec3(.3,.59,.11)));
+        diffuseColor.rgb=mix(mix(vec3(.07,.02,0.),vec3(.85,.4,.02),smoothstep(.05,.45,luz)),vec3(1.,.72,.2),smoothstep(.45,1.,luz));
+        #include <roughnessmap_fragment>`);
+    };
+    m.customProgramCacheKey = () => 'oro' + (antes ? '-pelo' : '');
+    dorados.set(mat, m);
+  }
+  return dorados.get(mat);
+}
 function geometriasPeluche(id, fino) {
   return geometrias[id + fino] ??= (() => {
     const { lados, capas } = fino ? FINO : LIGERO; finura = lados;
@@ -164,11 +181,11 @@ function geometriasPeluche(id, fino) {
     return { base, pelito, capas };
   })();
 }
-function crearPeluche(id, fino = false) {
-  const g = geometriasPeluche(id, fino), o = new THREE.Group(), base = new THREE.Mesh(g.base, id === TESORO.id ? oro : pelo);
+function crearPeluche(id, fino = false, dorado = false) {
+  const g = geometriasPeluche(id, fino), o = new THREE.Group(), mat = id === TESORO.id ? oro : dorado ? dorar(pelo) : pelo, base = new THREE.Mesh(g.base, mat);
   base.castShadow = base.receiveShadow = true; o.add(base);
   if (id === TESORO.id) return o;
-  const f = new THREE.InstancedMesh(g.pelito, pelo, g.capas), I = new THREE.Matrix4();
+  const f = new THREE.InstancedMesh(g.pelito, mat, g.capas), I = new THREE.Matrix4();
   for (let i = 0; i < g.capas; i++) f.setMatrixAt(i, I);
   if (!fino) { f.count = capasDePelo.n; f.userData.pelo = true; }
   f.receiveShadow = true; f.frustumCulled = false; o.add(f);
@@ -200,28 +217,32 @@ async function preparar(id) {
   modelos[id] = { escena: g.scene, clips: g.animations, caja, talla: caja.getSize(new THREE.Vector3()), centro: caja.getCenter(new THREE.Vector3()) };
 }
 export const rutaModelo = id => `modelos/${id}.json`;
-export const rutaFoto = id => `fotos/${id}.webp`; // se generan con herramientas/fotos.mjs
+/** El modelo es uno solo: antes de enseñarlo se le ponen sus materiales normales o los de oro */
+function pintarModelo(id, dorado) { modelos[id].escena.traverse(o => { if (o.isMesh) { o.userData.normal ??= o.material; o.material = dorado ? dorar(o.userData.normal) : o.userData.normal; } }); }
+export const rutaFoto = (id, dorado = false) => `fotos/${dorado ? 'oro-' : ''}${id}.webp`; // se generan con herramientas/fotos.mjs
 const imagenes = {};
 /** Trae todas las fotos a memoria: el láser las enseña al momento y sirven de repuesto si falta un modelo */
 export function precargarFotos() { for (const id in POR_ID) (imagenes[id] = new Image()).src = rutaFoto(id); }
 export const peluche = id => { const o = crearPeluche(id); o.scale.setScalar(PELUCHE); return o; };
 
 // Figura quieta, centrada y del tamaño pedido, para las fotos. El modelo tiene que estar cargado
-export function figuraQuieta(id, talla) {
-  if (POR_ID[id].tipo === 'peluche') return crearPeluche(id, true);
+export function figuraQuieta(id, talla, dorado = false) {
+  if (POR_ID[id].tipo === 'peluche') return crearPeluche(id, true, dorado);
+  pintarModelo(id, dorado);
   const m = modelos[id], g = new THREE.Group(), k = talla / m.talla.length();
   m.escena.scale.setScalar(k); m.escena.position.copy(m.centro).multiplyScalar(-k); g.add(m.escena);
   return g;
 }
 // Figura para la presentación: con los pies en el suelo y sus animaciones
-export function figuraViva(id) {
+export function figuraViva(id, dorado = false) {
   const g = new THREE.Group();
-  if (POR_ID[id].tipo === 'peluche') { const p = crearPeluche(id, true); p.scale.setScalar(2.05); p.position.y = 1.2; g.add(p); return { obj: g, info: POR_ID[id] }; }
+  if (POR_ID[id].tipo === 'peluche') { const p = crearPeluche(id, true, dorado); p.scale.setScalar(2.05); p.position.y = 1.2; g.add(p); return { obj: g, info: POR_ID[id] }; }
   if (!modelos[id]) { // sin conexión y sin haberlo visto antes: su foto, dando botes
     const t = new THREE.Texture(imagenes[id]); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
     const f = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), new THREE.MeshBasicMaterial({ map: t, alphaTest: .5, side: THREE.DoubleSide, toneMapped: false }));
     f.position.y = 1.1; g.add(f); return { obj: g, info: { ...POR_ID[id], modo: 'botar' } };
   }
+  pintarModelo(id, dorado);
   const m = modelos[id], k = Math.min(2.3 / Math.max(m.talla.x, m.talla.z), 2 / m.talla.y);
   m.escena.scale.setScalar(k); m.escena.position.set(-m.centro.x * k, -m.caja.min.y * k, -m.centro.z * k);
   g.add(m.escena);
