@@ -6,8 +6,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ajustar } from './encuadre.js';
 
-const PARED = -2.5, FRENTE = 3;                      // fondo y borde delantero del suelo; la alfombra está en el centro
-const BALDA = { ancho: 8, alto: 1.72, primera: 2.75 }; // medidas de cada balda y altura de la más baja
+const PARED = -3, ALFOMBRA = 3, TALLA = 1.5;         // z de la pared, radio de la alfombra (en el centro) y aumento del regalo que juega
+const BALDA = { ancho: 8, alto: 1.5, primera: 2.2 }; // medidas de cada balda y altura de la más baja
 const CELDA = 160, POR_FILA = 8;                      // cada foto dentro de la textura, en píxeles
 const SEGUNDOS = 12, VIAJE = .55;                     // lo que juega un regalo antes de volver, y lo que tarda en bajar o subir
 
@@ -26,10 +26,10 @@ export function crearHabitacion(o) {
   const escena = new THREE.Scene(), camara = new THREE.PerspectiveCamera(30, 1, 1, 120);
   escena.environment = o.entorno; escena.environmentIntensity = .5; escena.background = new THREE.Color('#c98a55');
   const sol = new THREE.DirectionalLight('#fff1dc', 2); sol.position.set(4, 12, 9); sol.target.position.set(0, 0, 0); sol.castShadow = true;
-  Object.assign(sol.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 2, far: 26 }); sol.shadow.mapSize.set(1024, 1024); sol.shadow.bias = -.0006; sol.shadow.normalBias = .02;
+  Object.assign(sol.shadow.camera, { left: -5, right: 5, top: 6, bottom: -5, near: 2, far: 26 }); sol.shadow.mapSize.set(1024, 1024); sol.shadow.bias = -.0006; sol.shadow.normalBias = .02;
   escena.add(sol, sol.target, new THREE.HemisphereLight('#ffffff', '#ffd9b8', .9));
   const poner = (g, m, x = 0, y = 0, z = 0, padre = escena) => { const p = new THREE.Mesh(g, m); p.position.set(x, y, z); p.receiveShadow = true; padre.add(p); return p; };
-  const mate = (color, map) => new THREE.MeshStandardMaterial({ color, map, roughness: .85 });
+  const mate = (color, map = null) => new THREE.MeshStandardMaterial({ color, map, roughness: .85 });
 
   /* ---------- Habitación ---------- */
   const repetida = (t, x, y) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(x, y); return t; };
@@ -41,7 +41,7 @@ export function crearHabitacion(o) {
     ['#d99a62', '#cf8f58', '#dda26b', '#d4955d'].forEach((color, i) => { c.fillStyle = color; c.fillRect(0, i * 64, 256, 64); c.fillStyle = '#b57a48'; c.fillRect(0, i * 64, 256, 3); c.fillRect(i * 97 % 256, i * 64, 3, 64); });
   }), 12, 9)), 0, 0, PARED + 20);
   poner(new THREE.BoxGeometry(80, .5, .12), mate('#fff6e6'), 0, .25, PARED + .06);
-  poner(new THREE.CircleGeometry(2.5, 64).rotateX(-Math.PI / 2), mate('#ffffff', o.dibujo(512, 512, c => { // alfombra
+  poner(new THREE.CircleGeometry(ALFOMBRA, 64).rotateX(-Math.PI / 2), mate('#ffffff', o.dibujo(512, 512, c => { // alfombra
     [['#f2426e', 256], ['#fff3d6', 222], ['#ffc62e', 196], ['#fff3d6', 142], ['#1fb98a', 118], ['#fff3d6', 60]].forEach(([color, q]) => { c.fillStyle = color; c.beginPath(); c.arc(256, 256, q, 0, 7); c.fill(); });
   })), 0, .02, 0);
 
@@ -91,7 +91,7 @@ export function crearHabitacion(o) {
   function colocarFotos() {
     const pos = [], uv = [], idx = [];
     for (const s of sitios) {
-      const n = o.baldas[s.balda].length, paso = BALDA.ancho / n, maxW = Math.min(paso * .94, 1.5), maxH = BALDA.alto - .34;
+      const n = o.baldas[s.balda].length, paso = BALDA.ancho / n, maxW = Math.min(paso * .94, 1.5), maxH = BALDA.alto - .24;
       const h = Math.min(maxH, maxW / s.proporcion), w = h * s.proporcion;
       s.x = centro(s.balda, cols) + (s.puesto - (n - 1) / 2) * paso; s.y = altura(s.balda, cols); s.alto = h; s.medio = Math.max(w, paso * .9) / 2;
       if (s.fuera) continue;
@@ -118,12 +118,12 @@ export function crearHabitacion(o) {
     if (vivo !== este) return o.quitar(figura);
     este.figura = figura; este.grupo.scale.setScalar(.01); sitio.fuera = true; colocarFotos();
   }
-  const rayo = new THREE.Raycaster(), punto = new THREE.Vector2(), plano = new THREE.Plane(new THREE.Vector3(0, 0, 1), -(PARED + .5)), v = new THREE.Vector3(), esfera = new THREE.Sphere(new THREE.Vector3(), 1.5);
+  const rayo = new THREE.Raycaster(), punto = new THREE.Vector2(), plano = new THREE.Plane(new THREE.Vector3(0, 0, 1), -(PARED + .5)), v = new THREE.Vector3(), esfera = new THREE.Sphere(new THREE.Vector3(), 1.3 * TALLA);
   /** Toque en la pantalla, en coordenadas de -1 a 1 */
   function tocar(x, y) {
     rayo.setFromCamera(punto.set(x, y), camara);
     if (vivo?.figura) { // tocar al que juega: salta y se queda un rato más
-      vivo.figura.base.getWorldPosition(esfera.center).add(v.set(0, 1, 0));
+      vivo.figura.base.getWorldPosition(esfera.center).add(v.set(0, TALLA, 0));
       if (rayo.ray.intersectsSphere(esfera)) { if (vivo.brinco < 0 && vivo.vuelve < 0) { vivo.brinco = 0; vivo.t = Math.min(vivo.t, VIAJE + 2); o.alSaltar(); } return; }
     }
     if (!rayo.ray.intersectPlane(plano, v)) return;
@@ -139,14 +139,14 @@ export function crearHabitacion(o) {
       const k = THREE.MathUtils.smoothstep(a.vuelve >= 0 ? 1 - a.vuelve / VIAJE : a.t / VIAJE, 0, 1); // 0 = en la balda, 1 = en la alfombra
       if (a.brinco >= 0 && (a.brinco += dt * 1.8) >= 1) a.brinco = -1;
       a.grupo.position.set(a.sitio.x * (1 - k), a.sitio.y * (1 - k) + Math.sin(k * Math.PI) * 1.2 + (a.brinco >= 0 ? Math.sin(a.brinco * Math.PI) * 1 : 0), (PARED + .9) * (1 - k));
-      a.grupo.scale.setScalar(.5 + .5 * k); o.mover(a.figura, a.reloj, dt); sucia = true;
+      a.grupo.scale.setScalar(.5 + (TALLA - .5) * k); o.mover(a.figura, a.reloj, dt); sucia = true;
     }
     const pinta = sucia; sucia = false; return pinta;
   }
 
   function encuadrar(ancho, alto) {
     camara.aspect = ancho / alto; const margen = Math.min(.4, 70 / alto * 2), dir = new THREE.Vector3(0, .34, 1);
-    const puntos = c => { const x = ((c - 1) * (BALDA.ancho + .7) + BALDA.ancho) / 2 + .2; return [[-x, BALDA.primera, PARED + .8], [x, BALDA.primera, PARED + .8], [0, altura(0, c) + BALDA.alto - .2, PARED], [-2.4, 0, 2.4], [2.4, 0, 2.4]]; };
+    const puntos = c => { const x = ((c - 1) * (BALDA.ancho + .7) + BALDA.ancho) / 2 + (c > 1 ? .9 : .25); return [[-x, BALDA.primera, PARED + .8], [x, BALDA.primera, PARED + .8], [0, altura(0, c) + BALDA.alto - .2, PARED], [-2, 0, ALFOMBRA], [2, 0, ALFOMBRA]]; };
     // El número de columnas que deja los regalos más grandes en esta pantalla
     const mejor = [1, 2, 3].map(c => [ajustar(camara, dir, puntos(c), margen, 6, 110), c]).sort((a, b) => a[0] - b[0])[0][1];
     ajustar(camara, dir, puntos(mejor), margen, 6, 110); if (mejor !== cols) construir(mejor); sucia = true;

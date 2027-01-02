@@ -1,6 +1,6 @@
 # La garra de los regalos
 
-Juego 3D de máquina de gancho para peques. Se mueve la garra con una palanca, un láser marca dónde va a caer y salen bolas con animales, dinosaurios, coches, peces, barcos y astronautas, además de peluches. Hay 49 regalos en nueve colecciones. Con las piedrecitas que se ganan se puede jugar también a una máquina de bolas de girar la maneta, con los mismos regalos. Al completar todas las colecciones se consigue el osito de oro, y la garra y las máquinas se vuelven doradas.
+Juego 3D de máquina de gancho para peques. Se mueve la garra con una palanca, un láser marca dónde va a caer y salen bolas con animales, dinosaurios, coches, peces, barcos y astronautas, además de peluches. Hay 49 regalos en nueve colecciones. Con las piedrecitas que se ganan se gira la maneta de la misma máquina y cae una de las bolas de dentro. Al completar todas las colecciones se consigue el osito de oro, y la garra y la máquina se vuelven doradas.
 
 **Jugar:** https://jlcmes.github.io/juego-garra/
 
@@ -13,7 +13,7 @@ Juego 3D de máquina de gancho para peques. Se mueve la garra con una palanca, u
 | `herramientas/` | `fotos.mjs`, que hace las fotos de los regalos y de la tiendecita |
 | `play/` | Textos, icono, capturas y pasos para Google Play |
 
-Dentro de `docs/`: `fisica.js` (garra y choques), `premios.js` (catálogo y peluches), `juego.js` (partida, colección y tiendecita), `habitacion.js` (la habitación de los regalos), `encuadre.js` (ajusta la cámara a la pantalla), `maquinita.js` (la máquina de bolas: dibujo, física y maneta), `mando.js` (palanca y botón) y `sonido.js` (música, efectos y voz). No hay que compilar nada: se edita y se sube.
+Dentro de `docs/`: `fisica.js` (garra y choques), `premios.js` (catálogo y peluches), `juego.js` (partida, colección y tiendecita), `habitacion.js` (la habitación de los regalos), `encuadre.js` (ajusta la cámara a la pantalla), `maneta.js` (la maneta y la puertecita de las bolas), `mando.js` (palanca y botón) y `sonido.js` (música, efectos y voz). No hay que compilar nada: se edita y se sube.
 
 ## Probar en el ordenador
 
@@ -32,12 +32,12 @@ Y abrir http://localhost:8000
 
 Los clips de animación que reconoce son `quieto`, `andar`, `correr`, `saltar` y `saluda`.
 
-## Ajustar la máquina de bolas y el tesoro
+## Ajustar la maneta, los dorados y el tesoro
 
 - **Precio de cada bola:** `PRECIO_BOLA`, en `docs/juego.js`.
-- **Qué bola sale:** `elegirBola`, en `docs/juego.js`. Es al azar entre las bolas que hay dentro, y las que faltan en la colección tienen el doble de probabilidad.
+- **Qué bola sale:** `elegirBola`, en `docs/juego.js`. Es al azar entre las bolas que hay abajo en la urna, y las que faltan en la colección tienen el doble de probabilidad.
 - **Dorados:** `PARA_DORADO`, en `docs/juego.js`, es cuántos iguales hacen falta. `dorar`, en `docs/premios.js`, saca el color de oro de cualquier material.
-- **Tesoro:** `TESORO`, en `docs/premios.js`, es el osito de oro; `darTesoro`, en `docs/juego.js`, lo entrega y pone la garra y las máquinas de oro.
+- **Tesoro:** `TESORO`, en `docs/premios.js`, es el osito de oro; `darTesoro`, en `docs/juego.js`, lo entrega y pone la garra y la máquina de oro.
 
 ## La habitación
 

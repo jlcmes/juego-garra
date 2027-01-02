@@ -18,7 +18,7 @@ Dentro de cada bola hay una sorpresa que cobra vida: dinosaurios que corren, pec
 
 • 49 regalos en 9 colecciones: granja, bosque, dinosaurios, cochecitos, mar, barcos, espacio, peluches y Navidad
 • Al completar una colección, todas sus figuras salen a desfilar
-• Una máquina de bolas de girar la maneta, que funciona con las piedrecitas que se ganan jugando
+• Una maneta que gira con las piedrecitas que se ganan jugando y suelta una de las bolas de la máquina
 • Una habitación con todos los regalos conseguidos: al tocar uno, baja a la alfombra a jugar
 • Con cinco iguales se consigue la versión dorada
 • Un tesoro escondido para quien consiga todas las colecciones
@@ -56,4 +56,4 @@ Pensado para jugar con tranquilidad:
 | Público objetivo | Marca las edades para las que la quieras ofrecer. Al incluir menores de 13 años se aplica la política de Familias |
 | Apps gubernamentales, financieras, de salud o noticias | No |
 
-**Clasificación de contenido.** No hay violencia, miedo, lenguaje malsonante, chat, ubicación ni compras. Si pregunta por juegos de azar, describe lo que hay: una máquina de gancho de habilidad, con monedas gratuitas e ilimitadas, sin apuestas, sin dinero real y sin premios fuera del juego. Por 10 piedrecitas, que solo se ganan jugando, se saca una bola al azar de una máquina de girar la maneta. Contesta con esos hechos y acepta la clasificación que salga.
+**Clasificación de contenido.** No hay violencia, miedo, lenguaje malsonante, chat, ubicación ni compras. Si pregunta por juegos de azar, describe lo que hay: una máquina de gancho de habilidad, con monedas gratuitas e ilimitadas, sin apuestas, sin dinero real y sin premios fuera del juego. Por 10 piedrecitas, que solo se ganan jugando, se gira una maneta y cae una bola al azar. Contesta con esos hechos y acepta la clasificación que salga.
