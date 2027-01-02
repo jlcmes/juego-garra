@@ -115,6 +115,8 @@ class Fisica {
     c.userData = p;
     return p;
   }
+  /** Deja de chocar con todo y cae por el hueco */
+  soltar(p, v) { for (let i = 0; i < p.cuerpo.numColliders(); i++) p.cuerpo.collider(i).setCollisionGroups(0); p.cuerpo.setLinvel(v, true); p.cuerpo.wakeUp(); }
   quitar(p) { this.premios.delete(p); this.mundo.removeRigidBody(p.cuerpo); }
 
   // Si algo se queda enganchado o montado en la garra ya abierta, deja de tocarla y cae
@@ -128,6 +130,16 @@ class Fisica {
     }
   }
 
+  /** ¿Cuánto se ve un premio desde `ojo`? De 0 (tapado del todo por otros) a 5 puntos a la vista */
+  aLaVista(premio, ojo, radio = .3) {
+    const c = premio.cuerpo.translation(); let n = 0;
+    for (const [dx, dy] of [[0, 0], [radio, 0], [-radio, 0], [0, radio], [0, -radio]]) {
+      const d = { x: c.x + dx - ojo.x, y: c.y + dy - ojo.y, z: c.z - ojo.z }, l = Math.hypot(d.x, d.y, d.z);
+      const t = this.mundo.castRay(new RAPIER.Ray(ojo, { x: d.x / l, y: d.y / l, z: d.z / l }), l, true, undefined, grupos(G_PREMIO, G_PREMIO));
+      if (!t || t.collider.parent()?.handle === premio.cuerpo.handle) n++;
+    }
+    return n;
+  }
   // Primer objeto que hay justo debajo de la garra: es lo que marca el láser
   laser(x = this.garra.px ?? this.garra.x, y = this.garra.y - .2, z = this.garra.pz ?? this.garra.z) {
     const rayo = new RAPIER.Ray({ x, y, z }, { x: 0, y: -1, z: 0 });

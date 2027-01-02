@@ -18,7 +18,7 @@ Dentro de cada bola hay una sorpresa que cobra vida: dinosaurios que corren, pec
 
 • 49 regalos en 9 colecciones: granja, bosque, dinosaurios, cochecitos, mar, barcos, espacio, peluches y Navidad
 • Al completar una colección, todas sus figuras salen a desfilar
-• Una máquina de bolas de girar la maneta, que funciona con las piedrecitas que se ganan jugando
+• Una rueda que, con las piedrecitas que se ganan jugando, saca una bola sorpresa
 • Un tesoro escondido para quien consiga todas las colecciones
 • Una tiendecita para cambiar la máquina, la garra y el láser con las piedrecitas que se ganan jugando
 • Fácil de usar: una palanca y un botón

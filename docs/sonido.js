@@ -1,4 +1,4 @@
-// Música tranquila y alegre, efectos y voz. Todo se genera aquí: no hay archivos de audio.
+// Música tranquila y alegre, efectos y voz. La música y los efectos se generan aquí; la voz es la del móvil o, si no hay, la de voces.json.
 let ctx, general, musica, efectos, eco, motorOsc, motorVol, reloj, encendido = true, compas = 0, siguiente = 0;
 const hz = n => 440 * 2 ** ((n - 69) / 12);
 
@@ -20,7 +20,7 @@ export function despertar() {
     if (ctx.state === 'suspended') ctx.resume();
   } catch { /* sin audio también se juega */ }
 }
-export function activar(si) { encendido = si; if (general) general.gain.setTargetAtTime(si ? 1 : 0, ctx.currentTime, .05); if (!si) try { window.Garra ? window.Garra.callar() : speechSynthesis.cancel(); } catch {} }
+export function activar(si) { encendido = si; if (general) general.gain.setTargetAtTime(si ? 1 : 0, ctx.currentTime, .05); if (!si) { clearTimeout(espera); callarPropia(); } if (!si) try { window.Garra ? window.Garra.callar() : speechSynthesis.cancel(); } catch {} }
 document.addEventListener('visibilitychange', () => { if (ctx) document.hidden ? ctx.suspend() : ctx.resume(); });
 
 function nota(n, t, dur, vol, tipo, destino, ataque = .01) {
@@ -64,14 +64,32 @@ export const suena = {
   toque: ya((t, f) => nota(40 + Math.random() * 8, t, .09, Math.min(.18, f), 'sine', efectos)),
 };
 export function motor(v) { if (motorVol) { motorVol.gain.setTargetAtTime(v * .05, ctx.currentTime, .06); motorOsc.frequency.setTargetAtTime(80 + v * 45, ctx.currentTime, .1); } }
+let frase = null, espera = 0, propia = null, turnoVoz = 0, fuentes = []; // la frase se guarda: si no, algunos móviles la cortan a medias
+const hayVozMovil = () => 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
+const cargarVoces = () => propia ??= fetch('voces.json').then(r => r.json()).catch(() => propia = null);
+/** Deja listas las frases preparadas si este navegador no trae voz (dentro de otras apps de Android no la hay) */
+export const prepararVoz = () => window.Garra || hayVozMovil() ? null : cargarVoces();
+/** Cada frase suelta tiene su audio en voces.json, con este nombre: sin signos y en minúsculas */
+export const trocear = texto => texto.split(/[.!?]+/).map(t => t.replace(/[¡¿,]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean);
+function callarPropia() { turnoVoz++; for (const f of fuentes) try { f.stop(); } catch {} fuentes = []; if (ctx && musica) { musica.gain.cancelScheduledValues(ctx.currentTime); musica.gain.setTargetAtTime(.5, ctx.currentTime, .2); } }
+async function decirPropia(texto) { // una detrás de otra, las frases que forman el texto
+  callarPropia(); const mio = turnoVoz, voces = await cargarVoces(); if (!voces || !ctx || mio !== turnoVoz) return;
+  const ondas = await Promise.all(trocear(texto).filter(t => voces[t]).map(t => ctx.decodeAudioData(Uint8Array.from(atob(voces[t]), c => c.charCodeAt(0)).buffer)));
+  if (mio !== turnoVoz || !encendido || !ondas.length) return;
+  const t = ctx.currentTime; let cuando = t + .05;
+  for (const o of ondas) { const g = ctx.createGain(), f = ctx.createBufferSource(); g.gain.value = 1.2; f.buffer = o; f.connect(g).connect(general); f.start(cuando); fuentes.push(f); cuando += o.duration + .1; }
+  musica.gain.cancelScheduledValues(t); musica.gain.setTargetAtTime(.18, t, .05); musica.gain.setTargetAtTime(.5, cuando, .3); // la música baja mientras habla
+}
 export function decir(texto) {
   if (!encendido) return;
   if (window.Garra) return window.Garra.decir(texto); // en la app de Android habla el propio móvil
+  if (!hayVozMovil()) return void decirPropia(texto).catch(() => {});
   try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(texto); u.lang = 'es-ES'; u.rate = .95; u.pitch = 1.2;
-    const v = speechSynthesis.getVoices().find(v => v.lang === 'es-ES') || speechSynthesis.getVoices().find(v => v.lang.startsWith('es'));
+    clearTimeout(espera); callarPropia(); let empezo = false; speechSynthesis.cancel(); speechSynthesis.resume();
+    const u = frase = new SpeechSynthesisUtterance(texto); u.lang = 'es-ES'; u.rate = .95; u.pitch = 1.2; u.onstart = () => empezo = true;
+    const voces = speechSynthesis.getVoices(), v = voces.find(v => v.lang === 'es-ES') || voces.find(v => v.lang.startsWith('es'));
     if (v) u.voice = v;
     speechSynthesis.speak(u);
-  } catch { /* sin voz también se juega */ }
+    espera = setTimeout(() => { if (encendido && !empezo && !speechSynthesis.speaking) { speechSynthesis.cancel(); decirPropia(texto).catch(() => {}); } }, 1200); // tiene voz, pero no arranca
+  } catch { decirPropia(texto).catch(() => {}); }
 }

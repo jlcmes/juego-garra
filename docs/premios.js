@@ -73,7 +73,7 @@ function cuerpo(c, { tripa = c, manos = c, pies = c, morro = tripa, nariz = NEGR
   ];
   if (morro) p.push(pieza(0, .12, .25, .135, .1, .1, morro, .5));
   if (nariz) p.push(pieza(0, .16, .345, .04, .03, .025, nariz, 0));
-  if (ojos) p.push(...dos(s => pieza(s * .14, .235, .29, .042, .05, .035, NEGRO, 0)), ...dos(s => pieza(s * .14 + .012, .254, .32, .012, .012, .01, '#ffffff', 0)));
+  if (ojos) p.push(...dos(s => pieza(s * .14, .235, .298, .042, .05, .038, NEGRO, 0)), ...dos(s => pieza(s * .14 + .012, .254, .331, .012, .012, .01, '#ffffff', 0)));
   if (mejillas) p.push(...dos(s => pieza(s * .215, .14, .225, .05, .035, .03, mejillas, .25)));
   return p;
 }
@@ -124,29 +124,25 @@ const PELUCHES = {
     ...[0, 1, 2, 3, 4].map(i => pieza(0, .13 - i * .065, .33 + Math.sin(i / 4 * 2.2) * .09, .075 - i * .006, .07, .075 - i * .006, '#8fb6d8', .5))],
 };
 
-// Material de pelito: varias capas de la misma figura, cada una un poco más hinchada y con más huecos
+// El pelito: varias capas de la misma figura, cada una un poco más hinchada y con más huecos.
+// Es el único material que descarta puntos. Los ojos, la nariz y lo demás sin pelo van aparte, con un material corriente:
+// cuando compartían este, en el Galaxy S25 no se veían.
 function materialPelo() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 });
   m.onBeforeCompile = s => {
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float pelo;\n#ifdef USE_INSTANCING\nattribute float capa;\n#endif\nvarying float vPelo;varying float vCapa;varying vec3 vP;')
+      .replace('#include <common>', '#include <common>\nattribute float pelo;attribute float capa;varying float vCapa;varying vec3 vP;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-        vCapa=capa;
-        #else
-        vCapa=0.;
-        #endif
-        vPelo=pelo;vP=position;
-        transformed+=normalize(normal)*pelo*vCapa*.045;transformed.y-=pelo*vCapa*vCapa*.012;`);
+        vCapa=capa;vP=position;
+        transformed+=normalize(normal)*pelo*capa*.045;transformed.y-=pelo*capa*capa*.012;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying float vPelo;varying float vCapa;varying vec3 vP;
+        varying float vCapa;varying vec3 vP;
         float azar(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 q=vP*34.;float h=azar(floor(q));
-        if(vCapa>0.){if(vPelo<.01||h<vCapa*.85||length(fract(q)-.5)>.78-.45*vCapa)discard;}
-        if(vPelo>.01)diffuseColor.rgb*=mix(.7,1.12,vCapa)*(.9+.2*h);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif(vPelo<.01)roughnessFactor=.18;');
+        if(h<vCapa*.85||length(fract(q)-.5)>.78-.45*vCapa)discard;
+        diffuseColor.rgb*=mix(.7,1.12,vCapa)*(.9+.2*h);`);
   };
   return m;
 }
@@ -155,20 +151,39 @@ function materialPelo() {
 const FINO = { lados: [14, 10], capas: 7 }, LIGERO = { lados: [10, 7], capas: 4 };
 export const capasDePelo = { n: LIGERO.capas }; // capas de los ligeros: baja si el móvil va justo
 const oro = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .6, roughness: .24, emissive: '#5a3400' }); // el tesoro no lleva pelito: brilla
-const pelo = materialPelo(), geometrias = {};
+const pelo = materialPelo(), fondo = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }), liso = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .18 }), geometrias = {};
+// Versión dorada de cualquier material: cada color pasa a un tono de oro más claro o más oscuro, así se siguen viendo la cara y los detalles
+const dorados = new Map();
+function dorar(mat) {
+  if (!dorados.has(mat)) {
+    const m = mat.clone(), antes = Object.hasOwn(mat, 'onBeforeCompile') ? mat.onBeforeCompile : null;
+    m.metalness = .6; m.roughness = .3; m.emissive.set('#4a2a00');
+    m.onBeforeCompile = (s, r) => {
+      antes?.(s, r);
+      s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `float luz=sqrt(dot(diffuseColor.rgb,vec3(.3,.59,.11)));
+        diffuseColor.rgb=mix(mix(vec3(.07,.02,0.),vec3(.85,.4,.02),smoothstep(.05,.45,luz)),vec3(1.,.72,.2),smoothstep(.45,1.,luz));
+        #include <roughnessmap_fragment>`);
+    };
+    m.customProgramCacheKey = () => 'oro' + (antes ? '-pelo' : '');
+    dorados.set(mat, m);
+  }
+  return dorados.get(mat);
+}
+/** Geometrías de un peluche: `liso` = ojos, nariz, sombreros…; `fondo` = la figura bajo el pelo, más oscura; `pelito` = lo que se repite en cada capa */
 function geometriasPeluche(id, fino) {
   return geometrias[id + fino] ??= (() => {
     const { lados, capas } = fino ? FINO : LIGERO; finura = lados;
-    const base = mergeGeometries(PELUCHES[id]()); base.computeBoundingSphere();
-    const pelito = base.clone(); pelito.setAttribute('capa', new THREE.InstancedBufferAttribute(Float32Array.from({ length: capas }, (_, i) => (i + 1) / capas), 1));
-    return { base, pelito, capas };
+    const piezas = PELUCHES[id](), conPelo = g => g.attributes.pelo.array[0] > 0, liso = mergeGeometries(piezas.filter(g => !conPelo(g))), fondo = mergeGeometries(piezas.filter(conPelo));
+    const pelito = fondo.clone(); pelito.setAttribute('capa', new THREE.InstancedBufferAttribute(Float32Array.from({ length: capas }, (_, i) => (i + 1) / capas), 1));
+    if (id !== TESORO.id) { const c = fondo.attributes.color.array; for (let i = 0; i < c.length; i++) c[i] *= .7; }
+    return { liso, fondo, pelito, capas };
   })();
 }
-function crearPeluche(id, fino = false) {
-  const g = geometriasPeluche(id, fino), o = new THREE.Group(), base = new THREE.Mesh(g.base, id === TESORO.id ? oro : pelo);
-  base.castShadow = base.receiveShadow = true; o.add(base);
-  if (id === TESORO.id) return o;
-  const f = new THREE.InstancedMesh(g.pelito, pelo, g.capas), I = new THREE.Matrix4();
+function crearPeluche(id, fino = false, dorado = false) {
+  const g = geometriasPeluche(id, fino), o = new THREE.Group(), esTesoro = id === TESORO.id, mat = m => esTesoro ? oro : dorado ? dorar(m) : m;
+  for (const m of [new THREE.Mesh(g.liso, mat(liso)), new THREE.Mesh(g.fondo, mat(fondo))]) { m.castShadow = m.receiveShadow = true; o.add(m); }
+  if (esTesoro) return o;
+  const f = new THREE.InstancedMesh(g.pelito, mat(pelo), g.capas), I = new THREE.Matrix4();
   for (let i = 0; i < g.capas; i++) f.setMatrixAt(i, I);
   if (!fino) { f.count = capasDePelo.n; f.userData.pelo = true; }
   f.receiveShadow = true; f.frustumCulled = false; o.add(f);
@@ -200,28 +215,32 @@ async function preparar(id) {
   modelos[id] = { escena: g.scene, clips: g.animations, caja, talla: caja.getSize(new THREE.Vector3()), centro: caja.getCenter(new THREE.Vector3()) };
 }
 export const rutaModelo = id => `modelos/${id}.json`;
-export const rutaFoto = id => `fotos/${id}.webp`; // se generan con herramientas/fotos.mjs
+/** El modelo es uno solo: antes de enseñarlo se le ponen sus materiales normales o los de oro */
+function pintarModelo(id, dorado) { modelos[id].escena.traverse(o => { if (o.isMesh) { o.userData.normal ??= o.material; o.material = dorado ? dorar(o.userData.normal) : o.userData.normal; } }); }
+export const rutaFoto = (id, dorado = false) => `fotos/${dorado ? 'oro-' : ''}${id}.webp`; // se generan con herramientas/fotos.mjs
 const imagenes = {};
 /** Trae todas las fotos a memoria: el láser las enseña al momento y sirven de repuesto si falta un modelo */
 export function precargarFotos() { for (const id in POR_ID) (imagenes[id] = new Image()).src = rutaFoto(id); }
 export const peluche = id => { const o = crearPeluche(id); o.scale.setScalar(PELUCHE); return o; };
 
 // Figura quieta, centrada y del tamaño pedido, para las fotos. El modelo tiene que estar cargado
-export function figuraQuieta(id, talla) {
-  if (POR_ID[id].tipo === 'peluche') return crearPeluche(id, true);
+export function figuraQuieta(id, talla, dorado = false) {
+  if (POR_ID[id].tipo === 'peluche') return crearPeluche(id, true, dorado);
+  pintarModelo(id, dorado);
   const m = modelos[id], g = new THREE.Group(), k = talla / m.talla.length();
   m.escena.scale.setScalar(k); m.escena.position.copy(m.centro).multiplyScalar(-k); g.add(m.escena);
   return g;
 }
 // Figura para la presentación: con los pies en el suelo y sus animaciones
-export function figuraViva(id) {
+export function figuraViva(id, dorado = false) {
   const g = new THREE.Group();
-  if (POR_ID[id].tipo === 'peluche') { const p = crearPeluche(id, true); p.scale.setScalar(2.05); p.position.y = 1.2; g.add(p); return { obj: g, info: POR_ID[id] }; }
+  if (POR_ID[id].tipo === 'peluche') { const p = crearPeluche(id, true, dorado); p.scale.setScalar(2.05); p.position.y = 1.2; g.add(p); return { obj: g, info: POR_ID[id] }; }
   if (!modelos[id]) { // sin conexión y sin haberlo visto antes: su foto, dando botes
     const t = new THREE.Texture(imagenes[id]); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
     const f = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), new THREE.MeshBasicMaterial({ map: t, alphaTest: .5, side: THREE.DoubleSide, toneMapped: false }));
     f.position.y = 1.1; g.add(f); return { obj: g, info: { ...POR_ID[id], modo: 'botar' } };
   }
+  pintarModelo(id, dorado);
   const m = modelos[id], k = Math.min(2.3 / Math.max(m.talla.x, m.talla.z), 2 / m.talla.y);
   m.escena.scale.setScalar(k); m.escena.position.set(-m.centro.x * k, -m.caja.min.y * k, -m.centro.z * k);
   g.add(m.escena);
